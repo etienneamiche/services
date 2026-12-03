@@ -107,8 +107,9 @@ $homelabPhases = foreach ($m in [regex]::Matches($roadmapText, '(?m)^\|\s*(H\d)\
 if (-not $homelabPhases) { $warnings.Add('docs/ROADMAP.md : tableau de la piste homelab introuvable ou illisible') }
 $homelabDone = @($homelabPhases | Where-Object State -eq 'done' | ForEach-Object Id)
 
-# The steps of the current homelab phase come from homelab/docs/03-roadmap.md, the private roadmap:
-# a numbered item under its "## Hn" heading is a step, done when it starts with a check mark.
+# Les étapes de la phase homelab en cours viennent de homelab/docs/03-roadmap.md, la roadmap privée :
+# la première liste numérotée sous « ## Hn », hors blocs de code et avant tout « ### ». Une étape est
+# faite quand elle commence par ✅, et son titre est son début en gras.
 $homelabCurrent = $homelabPhases | Where-Object State -eq 'current' | Select-Object -First 1
 $homelabSteps = @()
 $homelabRoadmap = Join-Path $homelabDir 'docs' '03-roadmap.md'
@@ -116,16 +117,23 @@ if ($homelabCurrent -and (Test-Path $homelabRoadmap)) {
     $sections = (Get-Content $homelabRoadmap -Raw) -split '(?m)^## '
     $section = $sections | Where-Object { $_ -match "^$($homelabCurrent.Id)\b" } | Select-Object -First 1
     if ($section) {
-        $homelabSteps = @(foreach ($m in [regex]::Matches($section, '(?m)^(\d+)\.\s+(✅\s*)?(.+)$')) {
-            $title = if ($m.Groups[3].Value -match '^\*\*(.+?)\*\*') { $Matches[1] } else { $m.Groups[3].Value }
-            [pscustomobject]@{ No = [int] $m.Groups[1].Value; Done = $m.Groups[2].Success; Title = $title; Text = $m.Groups[3].Value }
+        $section = ($section -replace '(?ms)^\s*```.*?^\s*```[^\n]*$', '' -split '(?m)^###\s', 2)[0]
+        $inList = $false
+        $homelabSteps = @(foreach ($line in $section -split '\r?\n') {
+            if ($line -match '^(\d+)\.\s+(✅\s*)?(.+)$') {
+                $inList = $true
+                $no = [int] $Matches[1]; $done = [bool] $Matches[2]; $stepText = $Matches[3]
+                $title = if ($stepText -match '^\*\*(.+?)\*\*') { $Matches[1] } else { $stepText }
+                [pscustomobject]@{ No = $no; Done = $done; Title = $title }
+            }
+            elseif ($inList -and $line -match '^\S') { break }
         })
     }
     if (-not $homelabSteps) { $warnings.Add("homelab/docs/03-roadmap.md : étapes de $($homelabCurrent.Id) introuvables (liste numérotée sous « ## $($homelabCurrent.Id) »)") }
 }
 elseif ($homelabCurrent) { $warnings.Add("homelab/docs/03-roadmap.md absent : pas de suivi des étapes de $($homelabCurrent.Id)") }
 $homelabStepsDone = @($homelabSteps | Where-Object Done).Count
-# The public roadmap repeats the counter in words ("étapes 1 à 3 sur 11"): it must match the private one.
+# La roadmap publique reprend le compteur en toutes lettres (« étapes 1 à 3 sur 11 ») : il doit concorder.
 if ($homelabSteps -and $homelabCurrent.Note -match '(\d+)\s+sur\s+(\d+)') {
     if ([int] $Matches[1] -ne $homelabStepsDone -or [int] $Matches[2] -ne $homelabSteps.Count) {
         $warnings.Add("docs/ROADMAP.md : $($homelabCurrent.Id) dit « $($homelabCurrent.Note) », mais homelab/docs/03-roadmap.md compte $homelabStepsDone étape(s) faite(s) sur $($homelabSteps.Count)")
@@ -275,7 +283,7 @@ if (Test-Path $adressage) {
         $machines = foreach ($m in [regex]::Matches($block, '(?m)^\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*$')) {
             $phase = if ($m.Groups[4].Value -match '(H\d)') { $Matches[1] } else { '' }
             $name = $m.Groups[1].Value
-            $built = @($homelabSteps | Where-Object { $_.Done -and $_.Text -match "``$([regex]::Escape($name))``" }).Count -gt 0
+            $built = @($homelabSteps | Where-Object { $_.Done -and $_.Title -match "``$([regex]::Escape($name))``" }).Count -gt 0
             $state = if (-not $phase -or $homelabDone -contains $phase -or $built) { 'done' } else { 'todo' }
             [pscustomobject]@{ Name = $m.Groups[1].Value; Ip = $m.Groups[2].Value; Role = $m.Groups[3].Value; Phase = $phase; State = $state
                                Guest = $m.Groups[3].Value -match '^(VM|LXC)\b' }
@@ -544,11 +552,10 @@ foreach ($p in $homelabPhases) {
 }
 Out-Html '</table></div>'
 if ($homelabSteps) {
-    Out-Html "<h3>$($homelabCurrent.Id) : étapes ($homelabStepsDone sur $($homelabSteps.Count))</h3>"
-    Out-Html "<p class=""muted"">Source : <a href=""$(Get-FileLink $homelabRoadmap)"">homelab/docs/03-roadmap.md</a>, une étape est faite quand elle commence par ✅.</p><ul class=""check"">"
-    $next = ($homelabSteps | Where-Object { -not $_.Done } | Select-Object -First 1).No
+    Out-Html "<h3>$($homelabCurrent.Id) : étapes ($homelabStepsDone sur $($homelabSteps.Count)) <small class=""muted"">· source : <a href=""$(Get-FileLink $homelabRoadmap)"">homelab/docs/03-roadmap.md</a></small></h3><ul class=""check"">"
+    $seenNext = $false
     foreach ($s in $homelabSteps) {
-        $badge = if ($s.Done) { 'done' } elseif ($s.No -eq $next) { 'current' } else { 'todo' }
+        $badge = if ($s.Done) { 'done' } elseif (-not $seenNext) { $seenNext = $true; 'current' } else { 'todo' }
         Out-Html "<li>$(Get-Badge $badge) $($s.No). $(Format-Inline $s.Title)</li>"
     }
     Out-Html '</ul>'
