@@ -108,8 +108,8 @@ if (-not $homelabPhases) { $warnings.Add('docs/ROADMAP.md : tableau de la piste 
 $homelabDone = @($homelabPhases | Where-Object State -eq 'done' | ForEach-Object Id)
 
 # Les étapes de la phase homelab en cours viennent de homelab/docs/03-roadmap.md, la roadmap privée :
-# la première liste numérotée sous « ## Hn », hors blocs de code (``` ou ~~~). Un « ### » placé avant
-# la liste est ignoré, un « ### » après la termine, comme une ligne non indentée qui suit une ligne vide.
+# la première liste numérotée sous « ## Hn », hors blocs de code (``` ou ~~~). Un intertitre placé avant
+# la liste est ignoré, un intertitre après la termine, comme une ligne non indentée qui suit une ligne vide.
 # Une étape est faite quand elle commence par ✅. Son titre est son début en gras, et seul ce titre
 # sert à reconnaître les machines : une étape sans titre en gras n'en nomme aucune.
 $homelabCurrent = $homelabPhases | Where-Object State -eq 'current' | Select-Object -First 1
@@ -119,7 +119,7 @@ if ($homelabCurrent -and (Test-Path $homelabRoadmap)) {
     $sections = (Get-Content $homelabRoadmap -Raw) -split '(?m)^## '
     $section = $sections | Where-Object { $_ -match "^$($homelabCurrent.Id)\b" } | Select-Object -First 1
     if ($section) {
-        $section = $section -replace '(?ms)^\s*```.*?^\s*```[^\n]*$', '' -replace '(?ms)^\s*~~~.*?^\s*~~~[^\n]*$', ''
+        $section = $section -replace '(?ms)^\s*(```|~~~).*?^\s*\1[^\n]*$', ''
         $inList = $false
         $afterBlank = $false
         $homelabSteps = @(foreach ($line in $section -split '\r?\n') {
@@ -129,7 +129,7 @@ if ($homelabCurrent -and (Test-Path $homelabRoadmap)) {
                 $bold = if ($stepText -match '^\*\*(.+?)\*\*') { $Matches[1] } else { '' }
                 [pscustomobject]@{ Done = $done; Title = $(if ($bold) { $bold } else { $stepText }); Bold = $bold }
             }
-            elseif ($inList -and ($line -match '^###\s' -or ($afterBlank -and $line -match '^\S'))) { break }
+            elseif ($inList -and ($line -match '^#{1,6}\s' -or ($afterBlank -and $line -match '^\S'))) { break }
             $afterBlank = $line -match '^\s*$'
         })
         for ($i = 0; $i -lt $homelabSteps.Count; $i++) { $homelabSteps[$i] | Add-Member No ($i + 1) }
