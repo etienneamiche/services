@@ -235,16 +235,17 @@ Release **v0.3.0**.
 **Livrables**
 - `template-dotnet` (Controller → Service → Dal / Clients, test d'architecture, `scripts/db.ps1` pour `db-ops`) et `template-python` (module léger, option `jobs`).
 - Les options `postgres` (Docker en local, migrations DbUp) et `auth`, avec auth désactivée en local.
-- **Dans `libs`** : `MarbleStudio.Hosting` et `marblestudio-hosting` (logs, OpenTelemetry, Problem Details, sondes, validation, authentification, `ICurrentUser`, permissions, impersonation, `ServiceResult<T>`), et l'**exécutable de migration DbUp** (image commune). **Publiés par la CI de `libs`**, avancée de la phase 10 : les paquets sur **npm, nuget.org et PyPI** en *trusted publishing* (cadrage §14), l'image de migration sur GHCR, rendue publique. Ces registres se lisent sans jeton : ni la CI des apps ni le profil `dev` n'ont besoin d'un secret pour les installer. La portée npm `@marblestudio` et le préfixe NuGet `MarbleStudio` se réservent avant la première publication.
+- **Dans `libs`** : `MarbleStudio.Hosting` et `marblestudio-hosting` (logs, OpenTelemetry, Problem Details, sondes, validation, authentification, `ICurrentUser`, permissions, impersonation, `ServiceResult<T>`), et l'**exécutable de migration DbUp** (image commune). **Publiés par la CI de `libs`**, avancée de la phase 10 : les paquets sur **npm, nuget.org et PyPI** en *trusted publishing* (cadrage §14), l'image de migration sur GHCR, rendue publique. Ces registres se lisent sans jeton : ni la CI des apps ni le profil `dev` n'ont besoin d'un secret pour les installer. `release-lib.ps1` (cadrage §14) tague un paquet, et la CI le publie. La portée npm `@marblestudio` se réserve avant la première publication, et le préfixe NuGet `MarbleStudio` se demande à nuget.org, qui peut le refuser. Si le *trusted publishing* d'un registre exige un paquet qui existe déjà, sa première version se publie à la main.
 - **Les secrets de dev** : `homelab/secrets/dev/<app>.sops.yaml`, injectés par `launch.ps1` via `sops exec-env`. Les scripts `secret-new.ps1` (valeur générée, jamais affichée, utilisable par un agent) et `secret-set.ps1` (saisie masquée par toi).
 - `setup-workstation.ps1` : outil `csharp-ls` (pour le plugin `csharp-lsp`).
-- **Une CI minimale des apps**, avancée de la phase 10. Comme tout fichier commun à la racine d'une app, son workflow vient du harness (cadrage §3). À chaque tag, il construit les images de l'app (front, back, migration) et les pousse, privées, sur GHCR. Il installe les paquets de `libs` depuis npm et nuget.org, sans jeton, et pousse avec le `GITHUB_TOKEN` du workflow (`permissions: packages: write`). Ni tests, ni GitVersion, ni PR dans `homelab` : ils restent en phase 10.
+- **Une CI minimale des apps**, avancée de la phase 10. Comme tout fichier commun à la racine d'une app, son workflow vient du harness (cadrage §3). À chaque tag, il construit les images de l'app (front, back, migration) et les pousse, privées, sur GHCR. Il installe les paquets de `libs` depuis npm et nuget.org, sans jeton, et pousse avec le `GITHUB_TOKEN` du workflow (`permissions` : `contents: read` et `packages: write`). Ni tests, ni GitVersion, ni PR dans `homelab` : ils restent en phase 10.
 
 **Tests et critère de sortie.**
 - Les combinaisons « .NET seul », « .NET + React + BDD », « … + auth » et « Python + React (jobs) » sont générées, lancées et passent le doctor.
 - **`analyzers.globalconfig` tourne sur du vrai code.**
 - **Aucun fichier de secret en clair** n'apparaît sur le disque pendant leur exécution.
 - Un agent crée un secret par `secret-new.ps1` sans que sa valeur apparaisse dans la conversation.
+- Un tag d'un paquet de `libs` le publie sur son registre, et l'image de migration sur GHCR se tire sans jeton.
 - **L'app de test de H1** (React + .NET + Postgres, dépôt privé) est générée par les templates, et un tag pousse ses images privées sur GHCR, construites avec les paquets de `libs` publiés sur npm et nuget.org.
 
 ---
@@ -314,7 +315,6 @@ Release **v0.3.0**.
 
 **Critère de sortie**
 - Une release d'app produit son image et ouvre sa PR dans `homelab`.
-- Une release de `libs` est publiée sur les trois registres.
 - Une PR Renovate passe et est fusionnée automatiquement.
 - La CI de `harness` refuse une release qui casse une archi.
 
