@@ -4,7 +4,7 @@ De zéro jusqu'à un poste prêt, sur Windows 11. Compter environ 30 minutes, su
 
 | Profil | Pour qui | Accès |
 |---|---|---|
-| `dev` | Toi ou un autre développeur | Code des dépôts publics, sans aucun secret |
+| `dev` | Toi ou un autre développeur | Code des dépôts publics et des apps auxquelles il a accès, sans aucun secret |
 | `admin` | Toi seulement | En plus : `homelab` (privé), secrets SOPS, clusters |
 
 ---
@@ -51,7 +51,7 @@ Deux outils ne s'installent pas par `winget` :
 
 ## 5. Identité Git
 
-Les dépôts de l'écosystème sont **publics** : l'email de chaque commit est visible de tous. On utilise l'adresse *noreply* de GitHub, **uniquement pour les dépôts sous `C:\repo\services\`**, sans toucher à l'identité utilisée ailleurs (au travail, par exemple).
+Les briques communes de l'écosystème sont **publiques** : l'email de chaque commit y est visible de tous. On utilise l'adresse *noreply* de GitHub, **uniquement pour les dépôts sous `C:\repo\services\`**, sans toucher à l'identité utilisée ailleurs (au travail, par exemple).
 
 Dans `~/.gitconfig` :
 

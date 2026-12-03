@@ -11,7 +11,7 @@
   3. mise à jour de `cadrage.md` ;
   4. ta validation.
 - **On teste sur du jetable avant le réel.** Un dépôt `harness-sandbox` sert de terrain d'essai jusqu'à la phase 5.
-- **La CI/CD vient à la fin** (phase 10). Avant, tout se vérifie en local, par scripts et par Pester. Seule exception : la CI minimale des templates (phase 6), qui construit et publie l'image d'une app, pour l'app de test qui clôt H1.
+- **La CI/CD vient à la fin** (phase 10). Avant, tout se vérifie en local, par scripts et par Pester. Seule exception : la CI minimale de la phase 6, qui publie les paquets de `libs` et les images d'une app, pour l'app de test qui clôt H1.
 - **Les dépendances à la plateforme k3s** (déploiement, `feedback`, `services-map`) sont regroupées en phase 11. Elles attendent **H1**, la plateforme du homelab (voir « Piste homelab » plus bas).
 - **Un dépôt qui devient actif reçoit ses réglages.** Quand un dépôt passe en `status: active` dans `repos.yaml`, on relance `scripts/github-setup.ps1` : labels, Project et, pour `harness`, les templates et `libs`, le ruleset de `main`. Sans cette relance, `main` reste sans protection, et rien ne le signale.
 - **La page d'état suit les sources.** `scripts/build-site.ps1` génère `site/index.html`, non versionné, à chaque `pull-all.ps1`, à partir de la roadmap, des dépôts, des skills, des scripts et de la doc. Une évolution qui ajoute une commande de terminal, un livrable de la phase en cours ou une étape de déploiement met à jour `docs/site.yaml`, comme la doc. Ce que le script signale « à compléter » se corrige dans les sources.
@@ -31,7 +31,7 @@
 | 10 | CI/CD | 9 |
 | 11 | Ce qui dépend de la plateforme k3s | 10 + H1 |
 
-> **Révision du 2026-12-02.** Les dépôts et les images des apps deviennent **privés** (cadrage §1 et §2). Les templates de la phase 6 livrent une **CI minimale**, avancée de la phase 10, pour que l'app de test de H1 soit une vraie app générée. La phase 10 ajoute des **runners auto-hébergés** sur le cluster. Le backend reste en **.NET** et les modules en **Python** ; Rust est en réserve.
+> **Révision du 2026-12-02.** Les dépôts et les images des apps deviennent **privés** (cadrage §1 et §2). La phase 6 livre une **CI minimale**, avancée de la phase 10, pour que l'app de test de H1 soit une vraie app générée : `libs` publie ses paquets sur GitHub Packages, et chaque app pousse ses images sur GHCR. La phase 10 ajoute des **runners auto-hébergés** sur le cluster. Le backend reste en **.NET** et les modules en **Python** ; Rust est en réserve.
 
 ---
 
@@ -235,17 +235,17 @@ Release **v0.3.0**.
 **Livrables**
 - `template-dotnet` (Controller → Service → Dal / Clients, test d'architecture, `scripts/db.ps1` pour `db-ops`) et `template-python` (module léger, option `jobs`).
 - Les options `postgres` (Docker en local, migrations DbUp) et `auth`, avec auth désactivée en local.
-- **Dans `libs`** : `MarbleStudio.Hosting` et `marblestudio-hosting` (logs, OpenTelemetry, Problem Details, sondes, validation, authentification, `ICurrentUser`, permissions, impersonation, `ServiceResult<T>`), et l'**exécutable de migration DbUp** (image commune). Publiés en local seulement à ce stade.
+- **Dans `libs`** : `MarbleStudio.Hosting` et `marblestudio-hosting` (logs, OpenTelemetry, Problem Details, sondes, validation, authentification, `ICurrentUser`, permissions, impersonation, `ServiceResult<T>`), et l'**exécutable de migration DbUp** (image commune). Une CI minimale de `libs` publie les paquets npm et NuGet sur **GitHub Packages**, et l'image de migration sur GHCR : `libs` est public, leur stockage est gratuit. `marblestudio-hosting` reste publié en local, GitHub Packages n'ayant pas de registre Python. npm, nuget.org et PyPI attendent la phase 10.
 - **Les secrets de dev** : `homelab/secrets/dev/<app>.sops.yaml`, injectés par `launch.ps1` via `sops exec-env`. Les scripts `secret-new.ps1` (valeur générée, jamais affichée, utilisable par un agent) et `secret-set.ps1` (saisie masquée par toi).
 - `setup-workstation.ps1` : outil `csharp-ls` (pour le plugin `csharp-lsp`).
-- **Une CI minimale dans les templates**, avancée de la phase 10 : un workflow qui construit l'image de l'app et la pousse, privée, sur GHCR, à chaque tag. Ni tests, ni GitVersion, ni PR dans `homelab` : ils restent en phase 10.
+- **Une CI minimale des apps**, avancée de la phase 10. Comme tout fichier commun à la racine d'une app, son workflow vient du harness (cadrage §3). À chaque tag, il construit les images de l'app (front, back, migration) et les pousse, privées, sur GHCR. Il lit les paquets de `libs` sur GitHub Packages avec le `GITHUB_TOKEN` du workflow. Ni tests, ni GitVersion, ni PR dans `homelab` : ils restent en phase 10.
 
 **Tests et critère de sortie.**
 - Les combinaisons « .NET seul », « .NET + React + BDD », « … + auth » et « Python + React (jobs) » sont générées, lancées et passent le doctor.
 - **`analyzers.globalconfig` tourne sur du vrai code.**
 - **Aucun fichier de secret en clair** n'apparaît sur le disque pendant leur exécution.
 - Un agent crée un secret par `secret-new.ps1` sans que sa valeur apparaisse dans la conversation.
-- **L'app de test de H1** (React + .NET + Postgres, dépôt privé) est générée par les templates, et un tag pousse son image privée sur GHCR.
+- **L'app de test de H1** (React + .NET + Postgres, dépôt privé) est générée par les templates, et un tag pousse ses images privées sur GHCR, construites avec les paquets de `libs` lus sur GitHub Packages.
 
 ---
 
@@ -299,14 +299,14 @@ Release **v0.3.0**.
 
 **Livrables**
 - Les workflows réutilisables dans `harness` : build, tests, lint, gitleaks, `harness-check` et doctor au niveau dépôt.
-- **La protection côté GitHub**, seule vraie garantie face à un contournement délibéré des hooks (mot cité, alias, `curl` avec un jeton : recommandation de la revue `auditor` de la PR harness #1). Un *ruleset* sur la branche principale de chaque dépôt public (gratuit) : `harness`, les templates, `libs` et `feedback`. Il impose :
+- **La protection côté GitHub**, seule vraie garantie face à un contournement délibéré des hooks (mot cité, alias, `curl` avec un jeton : recommandation de la revue `auditor` de la PR harness #1). Un *ruleset* sur `main` de chaque dépôt public (gratuit), `harness`, les templates, `libs` et `feedback`, et sur `develop` pour `feedback`, en gitflow. Il impose :
   - la PR ;
   - la CI verte ;
   - **un contrôle de statut « auditor »**, que la revue `/audit-pr` publie sur le commit revu.
 
   `homelab` et les apps, privés, gardent leur limite connue, faute de protection de branche gratuite : seuls le harness et la revue `auditor` les protègent.
 - GitVersion et le gitflow des apps, avec les images publiées, privées, sur GHCR. La CI complète des apps (build, tests, lint, gitleaks) remplace la CI minimale de la phase 6.
-- La publication de `libs` sur npm, PyPI et nuget.org en *trusted publishing*, et le *playground* sur GitHub Pages.
+- La publication de `libs` sur npm, PyPI et nuget.org en *trusted publishing*, qui remplace GitHub Packages, et le *playground* sur GitHub Pages.
 - **La CI de `harness`** : génération de chaque archi, build, tests et Pester en `-Deep`.
 - Renovate (preset commun, tous les deux jours, fusion automatique des correctifs et des dépendances de dev).
 - **Des runners GitHub Actions auto-hébergés** sur le cluster k3s de la maison, si les 2 000 minutes mensuelles des dépôts privés ne suffisent plus. Leur facturation sur GitHub Free est à revérifier avant de les installer.
@@ -349,13 +349,13 @@ L'infra a sa propre roadmap, dans `homelab/docs/03-roadmap.md` (dépôt privé).
 | H4 | IA locale | H1 | — |
 | H5 | Domotique | H3 | — |
 
-**Ordre retenu (2026-12-02).** La phase 4 est terminée, et H1 a commencé. Sa plateforme (étapes 4 à 10) et les phases 5 et 6 avancent chacune sur leur piste. L'étape 11, l'app de test publique, attend la phase 6 et clôt H1.
+**Ordre retenu (2026-12-02).** La phase 4 est terminée, et H1 a commencé. Ses étapes 4 à 10 (la plateforme, puis l'app privée) et les phases 5 et 6 avancent chacune sur leur piste. L'étape 11, l'app de test publique, attend la phase 6 et clôt H1.
 
 **Dans `homelab` :**
 - le harness, de type `infra`, est installé, comme dans les autres dépôts. `homelab` est privé et sans protection de branche gratuite : `git-guard` y protège `main`, chaque PR reçoit une revue `auditor`, et **aucun agent ne fusionne** (`merge-pr.ps1` refuse les PR de `homelab`). C'est toi qui fusionnes, à la main ;
 - le **module `infra`** du harness (depuis v0.4.0), installé dans `homelab` par `copier update` : conventions pour Ansible, OpenTofu, les manifestes Kubernetes et SOPS, lint d'Ansible, d'OpenTofu et des manifestes, et la règle `infra-guard`, qui demande l'accord de l'utilisateur, par un code tapé dans le chat, avant une action (`tofu apply`, `ansible-playbook`, `kubectl apply` et `delete`, `helm upgrade`, `argocd app sync`). C'est une garde au mieux, que des détours déclarés contournent (alias, action hors des programmes d'infra par `ssh`, `scp` ou `rsync`).
 
-**Ce que H1 ne livre pas**, parce que `services` le livre : les templates d'application et leur CI minimale (phases 5 et 6), la CI complète des apps, GitVersion et Renovate (phase 10), le déploiement d'une app créée par `/start-project` et `services-map` (phase 11). H1 se valide avec deux apps : une app existante, privée, sur le VPN, et l'app de test publique (front, back et base), générée par les templates, puis supprimée.
+**Ce que H1 ne livre pas**, parce que `services` le livre : les templates d'application et la CI minimale des apps et de `libs` (phases 5 et 6), la CI complète des apps, GitVersion et Renovate (phase 10), le déploiement d'une app créée par `/start-project` et `services-map` (phase 11). H1 se valide avec deux apps : une app existante, privée, sur le VPN, et l'app de test publique (front, back et base), générée par les templates, puis supprimée.
 
 ---
 

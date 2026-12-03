@@ -28,9 +28,9 @@ deployment:
     - { title: "Développement", detail: "/feature : branche feature/<n> depuis develop, dev code et teste, /review et /lint", phase: 4, skill: feature }
     - { title: "Envoi en revue", detail: "/ship : commit et PR par git-ops, carte « En revue »", phase: 4, skill: ship }
     - { title: "Revue et fusion", detail: "/audit-pr (auditor), puis merge-pr.ps1 en squash dans develop", phase: 4, skill: audit-pr }
-    - { title: "CI sur les PR et develop", detail: "GitHub Actions : build et tests, ruleset qui impose la CI verte et la revue auditor", phase: 10 }
+    - { title: "CI sur les PR et develop", detail: "GitHub Actions : build et tests ; les apps, privées, n'ont pas de ruleset : le harness et la revue auditor les protègent", phase: 10 }
     - { title: "Release", detail: "/release : release/x.y.z, CHANGELOG (git-cliff), PR vers main, tag vX.Y.Z, release GitHub, report dans develop", phase: 4, skill: release }
-    - { title: "Images", detail: "CI : image x.y.z-rc.N sur push de release/*, image x.y.z sur le tag, publiées sur GHCR ; version par GitVersion", phase: 10 }
+    - { title: "Images", detail: "CI : image x.y.z-rc.N sur push de release/*, image x.y.z sur le tag, publiées, privées, sur GHCR ; version par GitVersion", phase: 10 }
     - { title: "PR de version dans homelab", detail: "la CI ouvre une PR qui passe version: x.y.z dans homelab (GitHub App en écriture de PR seulement)", phase: 10 }
     - { title: "Mise en production", detail: "tu fusionnes la PR dans homelab (aucun agent ne fusionne), ArgoCD déploie sur le cluster", phase: 11 }
     - { title: "Retour arrière", detail: "revert de la PR dans homelab ; une migration de base ne se défait pas (règle de compatibilité)", phase: 11 }
