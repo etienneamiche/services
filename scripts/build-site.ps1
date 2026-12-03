@@ -108,8 +108,10 @@ if (-not $homelabPhases) { $warnings.Add('docs/ROADMAP.md : tableau de la piste 
 $homelabDone = @($homelabPhases | Where-Object State -eq 'done' | ForEach-Object Id)
 
 # Les étapes de la phase homelab en cours viennent de homelab/docs/03-roadmap.md, la roadmap privée :
-# la première liste numérotée sous « ## Hn », hors blocs de code et avant tout « ### ». Une étape est
-# faite quand elle commence par ✅, et son titre est son début en gras.
+# la première liste numérotée sous « ## Hn », hors blocs de code (``` ou ~~~). Un « ### » placé avant
+# la liste est ignoré, un « ### » après la termine, comme une ligne non indentée qui suit une ligne vide.
+# Une étape est faite quand elle commence par ✅. Son titre est son début en gras, et seul ce titre
+# sert à reconnaître les machines : une étape sans titre en gras n'en nomme aucune.
 $homelabCurrent = $homelabPhases | Where-Object State -eq 'current' | Select-Object -First 1
 $homelabSteps = @()
 $homelabRoadmap = Join-Path $homelabDir 'docs' '03-roadmap.md'
@@ -117,17 +119,20 @@ if ($homelabCurrent -and (Test-Path $homelabRoadmap)) {
     $sections = (Get-Content $homelabRoadmap -Raw) -split '(?m)^## '
     $section = $sections | Where-Object { $_ -match "^$($homelabCurrent.Id)\b" } | Select-Object -First 1
     if ($section) {
-        $section = ($section -replace '(?ms)^\s*```.*?^\s*```[^\n]*$', '' -split '(?m)^###\s', 2)[0]
+        $section = $section -replace '(?ms)^\s*```.*?^\s*```[^\n]*$', '' -replace '(?ms)^\s*~~~.*?^\s*~~~[^\n]*$', ''
         $inList = $false
+        $afterBlank = $false
         $homelabSteps = @(foreach ($line in $section -split '\r?\n') {
             if ($line -match '^(\d+)\.\s+(✅\s*)?(.+)$') {
                 $inList = $true
-                $no = [int] $Matches[1]; $done = [bool] $Matches[2]; $stepText = $Matches[3]
-                $title = if ($stepText -match '^\*\*(.+?)\*\*') { $Matches[1] } else { $stepText }
-                [pscustomobject]@{ No = $no; Done = $done; Title = $title }
+                $done = [bool] $Matches[2]; $stepText = $Matches[3]
+                $bold = if ($stepText -match '^\*\*(.+?)\*\*') { $Matches[1] } else { '' }
+                [pscustomobject]@{ Done = $done; Title = $(if ($bold) { $bold } else { $stepText }); Bold = $bold }
             }
-            elseif ($inList -and $line -match '^\S') { break }
+            elseif ($inList -and ($line -match '^###\s' -or ($afterBlank -and $line -match '^\S'))) { break }
+            $afterBlank = $line -match '^\s*$'
         })
+        for ($i = 0; $i -lt $homelabSteps.Count; $i++) { $homelabSteps[$i] | Add-Member No ($i + 1) }
     }
     if (-not $homelabSteps) { $warnings.Add("homelab/docs/03-roadmap.md : étapes de $($homelabCurrent.Id) introuvables (liste numérotée sous « ## $($homelabCurrent.Id) »)") }
 }
@@ -283,7 +288,7 @@ if (Test-Path $adressage) {
         $machines = foreach ($m in [regex]::Matches($block, '(?m)^\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*$')) {
             $phase = if ($m.Groups[4].Value -match '(H\d)') { $Matches[1] } else { '' }
             $name = $m.Groups[1].Value
-            $built = @($homelabSteps | Where-Object { $_.Done -and $_.Title -match "``$([regex]::Escape($name))``" }).Count -gt 0
+            $built = @($homelabSteps | Where-Object { $_.Done -and $_.Bold -and $_.Bold -match "``$([regex]::Escape($name))``" }).Count -gt 0
             $state = if (-not $phase -or $homelabDone -contains $phase -or $built) { 'done' } else { 'todo' }
             [pscustomobject]@{ Name = $m.Groups[1].Value; Ip = $m.Groups[2].Value; Role = $m.Groups[3].Value; Phase = $phase; State = $state
                                Guest = $m.Groups[3].Value -match '^(VM|LXC)\b' }
