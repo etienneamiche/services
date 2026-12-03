@@ -245,7 +245,7 @@ Release **v0.3.0**.
 - **`analyzers.globalconfig` tourne sur du vrai code.**
 - **Aucun fichier de secret en clair** n'apparaît sur le disque pendant leur exécution.
 - Un agent crée un secret par `secret-new.ps1` sans que sa valeur apparaisse dans la conversation.
-- Un tag d'un paquet de `libs` le publie sur son registre, et l'image de migration sur GHCR se tire sans jeton.
+- Un tag de chaque paquet de `libs` le publie sur son registre par la CI, et l'image de migration sur GHCR se tire sans jeton.
 - **L'app de test de H1** (React + .NET + Postgres, dépôt privé) est générée par les templates, et un tag pousse ses images privées sur GHCR, construites avec les paquets de `libs` publiés sur npm et nuget.org.
 
 ---
