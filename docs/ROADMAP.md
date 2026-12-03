@@ -14,6 +14,12 @@
 - **La CI/CD vient à la fin** (phase 10). Avant, tout se vérifie en local, par scripts et par Pester. Seule exception : la CI minimale de la phase 6, qui publie les paquets de `libs` et les images d'une app, pour l'app de test qui clôt H1.
 - **Les dépendances à la plateforme k3s** (déploiement, `feedback`, `services-map`) sont regroupées en phase 11. Elles attendent **H1**, la plateforme du homelab (voir « Piste homelab » plus bas).
 - **Un dépôt qui devient actif reçoit ses réglages.** Quand un dépôt passe en `status: active` dans `repos.yaml`, on relance `scripts/github-setup.ps1` : labels, Project et, pour `harness`, les templates et `libs`, le ruleset de `main`. Sans cette relance, `main` reste sans protection, et rien ne le signale.
+- **Le harness est gelé pendant les phases 5 et 6** ([harness#86](https://github.com/etienneamiche/harness/issues/86)). Il ne change que pour trois raisons :
+  - un livrable que ces phases lui confient : le module `react`, le workflow de la CI minimale des apps ;
+  - une garde qui laisse passer une erreur ou bloque à tort ;
+  - un manque révélé par une vraie app, qui bloque son travail.
+
+  Le reste (confort, nouveaux skills, refontes, coûts) se note dans une issue `harness-update` du dépôt `harness`, sans être corrigé sur-le-champ. Ces issues se trient à la sortie de la phase 6.
 - **La page d'état suit les sources.** `scripts/build-site.ps1` génère `site/index.html`, non versionné, à chaque `pull-all.ps1`, à partir de la roadmap, des dépôts, des skills, des scripts et de la doc. Une évolution qui ajoute une commande de terminal, un livrable de la phase en cours ou une étape de déploiement met à jour `docs/site.yaml`, comme la doc. Ce que le script signale « à compléter » se corrige dans les sources.
 
 | Phase | Thème | Dépend de |
