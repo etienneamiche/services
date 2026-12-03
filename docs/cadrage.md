@@ -8,7 +8,7 @@ Un seul point d'entrée, `services/`, pour **démarrer, intégrer, développer, 
 
 **Contraintes retenues :**
 - GitHub Free, compte personnel ;
-- dépôts **publics**, sauf **`homelab` et ce qui décrit l'infra**, qui sont privés ;
+- **les briques communes publiques** (`services`, `harness`, les templates, `libs`, `feedback`) ; **`homelab`, ce qui décrit l'infra et les apps sont privés**, avec leurs images ;
 - Windows natif, **PowerShell 7** pour tous les scripts ;
 - Claude Code uniquement, en local ;
 - **les scripts plutôt que les MCP** (`gh`, `git`, `copier`…), avec **codegraph** comme exception assumée ;
@@ -29,7 +29,7 @@ Un seul point d'entrée, `services/`, pour **démarrer, intégrer, développer, 
 | `libs` | Public | **Monorepo** des bibliothèques communes, publiées sur **nuget.org, npmjs et PyPI**. Contient aussi les thèmes et le *playground* de thèmes (§11) | Un tag par paquet sur `main` |
 | `feedback` | Public | Service central de signalement de bugs et de demandes de features (§10) | GitVersion |
 | `project-ideas` | **Privé** | Les idées de projets : une liste centrale avec un statut, et une page par idée quand elle mûrit (§9 bis) | — (`main` seul) |
-| `<app>` | Public | **Une app = un dépôt monorepo** : front, back (s'il y en a un), `deploy/` et docs dans le même dépôt (§3) | GitVersion (gitflow) |
+| `<app>` | **Privé** | **Une app = un dépôt monorepo** : front, back (s'il y en a un), `deploy/` et docs dans le même dépôt (§3) | GitVersion (gitflow) |
 
 **Règle : une app = un monorepo.** Le front, le back, la config de déploiement et la doc d'une app vivent ensemble, avec **une seule version** pour l'ensemble (doc 07 §5). On ne crée jamais un dépôt par couche (`factures-front`, `factures-api`…).
 
@@ -38,6 +38,8 @@ Un seul point d'entrée, `services/`, pour **démarrer, intégrer, développer, 
 **Le harness, les templates et `libs` passent eux aussi par une PR et `/audit-pr`**, même sans gitflow : une modification s'y répercute dans tous les projets. Ces dépôts sont publics, donc la protection de branche GitHub est gratuite : un *ruleset*, posé par `scripts/github-setup.ps1`, y impose la PR sur `main`, en plus du hook `git-guard`. Il exige un squash, refuse le force-push et la suppression, et personne ne le contourne : les agents utilisent le compte de l'utilisateur. Il ne demande aucune approbation, et la revue `auditor` reste imposée par `git-guard` et `merge-pr.ps1` jusqu'au contrôle de statut de la phase 10.
 
 ⚠️ **`homelab` est privé**, donc sans protection de branche sur GitHub Free. Or fusionner dans `homelab` = déployer. Le garde-fou repose donc sur `git-guard` (§6), via le harness de type `infra` installé dans `homelab` avant H1, et sur la discipline. GitHub Pro reste une option plus tard.
+
+⚠️ **Les apps sont privées aussi** (2026-12-02), dépôts et images. Elles ont donc la même limite que `homelab` : pas de *ruleset*, pas de *push protection* gratuite (§17), et 2 000 minutes d'Actions par mois, partagées entre les dépôts privés. Le harness et la revue `auditor` les protègent. Le cluster tire leurs images de GHCR avec un jeton en lecture, chiffré par SOPS dans `homelab`.
 
 ### `services` ne versionne que lui-même
 
@@ -411,7 +413,7 @@ middleware .NET / Python    ──POST──▶    · limite le débit          
   - **Cloudflare Turnstile** : gratuit, sans casse-tête visuel, et la zone DNS est déjà chez Cloudflare ;
   - **une limite de débit** par IP et par app ;
   - **un champ piège** invisible, que seuls les robots remplissent.
-- ⚠️ **Les dépôts sont publics, donc les issues aussi.** Le contenu brut d'un signalement reste dans la base de `feedback`, et l'issue publique n'en reçoit qu'une version expurgée : sans email, sans IP, sans données saisies.
+- **Les issues ne reçoivent qu'une version expurgée** du signalement : sans email, sans IP, sans données saisies. Le contenu brut reste dans la base de `feedback`. Les dépôts d'apps sont privés, mais une issue se lit plus largement qu'une base : on n'y met que le nécessaire.
 
 ---
 
@@ -523,13 +525,13 @@ Défense en profondeur. Aucune couche ne suffit seule, mais ensemble elles couvr
 
 | Couche | Ce qu'elle empêche | Remarque |
 |---|---|---|
-| **1. Pas de secret en clair sur le disque** | Il n'y a rien à lire. Les secrets de dev locaux sont chiffrés dans **`homelab/secrets/dev/<app>.sops.yaml`** (dépôt privé : les dépôts d'apps sont publics). `launch.ps1` les injecte en variables d'environnement **du seul processus lancé** (`sops exec-env`). Pas de `.env`, pas de `dotnet user-secrets` | La protection la plus forte : un fichier qui n'existe pas ne fuit pas. Contrepartie : seul un poste `admin` lance une app qui a besoin de secrets |
+| **1. Pas de secret en clair sur le disque** | Il n'y a rien à lire. Les secrets de dev locaux sont chiffrés dans **`homelab/secrets/dev/<app>.sops.yaml`** (hors des dépôts d'apps, pour les garder sans secret). `launch.ps1` les injecte en variables d'environnement **du seul processus lancé** (`sops exec-env`). Pas de `.env`, pas de `dotnet user-secrets` | La protection la plus forte : un fichier qui n'existe pas ne fuit pas. Contrepartie : seul un poste `admin` lance une app qui a besoin de secrets |
 | **2. Permissions Claude (`deny`)** | `Read` sur `.env` et ses variantes (sauf `.env.example`), `*.pem`, `*.key`, `*.pfx`, `secrets.json`, `*.dec.yaml`, `~/.ssh`, `~/.git-credentials`, `%APPDATA%\Microsoft\UserSecrets\`, et les clés age | Bloquant, natif et sans latence. S'applique aussi à `Grep` et `Glob`, mais pas à une lecture passée par le shell |
 | **3. Hook `secret-guard`** | La lecture de ces chemins par une commande shell (`cat`, `type`, `Get-Content`, `gc`…), `sops -d` vers la sortie standard, l'affichage des variables d'environnement, et les jetons collés dans un prompt | Au mieux de ses moyens : une commande détournée peut passer. D'où les couches 1 et 4 |
 | **4. Hook Git `pre-commit` + gitleaks** | Tout commit contenant un secret, **qu'il vienne de l'agent ou de toi**. Installé par `core.hooksPath=.harness/githooks` | `git-guard` interdit `--no-verify` à l'agent |
 | **5. `git-guard` à l'indexation** | `git add -A` et `git add .` sont refusés à l'agent. `git-ops` ajoute les fichiers un par un, et le hook vérifie leur nom avant le commit | |
 | **6. `.gitignore` du harness** | `.env*`, `*.pem`, `*.key`, `*.pfx`, `secrets.json`, `*.local.json`… | Protégé par `config-protection` : l'agent ne peut pas le modifier |
-| **7. CI gitleaks + *push protection* GitHub** | Le dernier filet, côté serveur. La *push protection* est gratuite et active par défaut sur les dépôts publics | ⚠️ Non disponible gratuitement sur `homelab`, privé : ce dépôt ne compte que sur la couche 4 et la CI gitleaks |
+| **7. CI gitleaks + *push protection* GitHub** | Le dernier filet, côté serveur. La *push protection* est gratuite et active par défaut sur les dépôts publics | ⚠️ Non disponible gratuitement sur `homelab` et les apps, privés : seule la couche 4 y arrête un secret avant le push. La CI gitleaks (phase 10) ne peut que le signaler après coup |
 
 **Gérer les secrets au quotidien :**
 - **toi** : `sops homelab/secrets/<app>.sops.yaml` ouvre le fichier déchiffré dans ton éditeur et le rechiffre à la fermeture. Tout est versionné dans Git ;
@@ -591,7 +593,7 @@ Voir [`ROADMAP.md`](ROADMAP.md) : 12 phases, chacune avec ses livrables, ses tes
 | Migrations en prod | Une image de migration par app, lancée dans le cluster par un Job ArgoCD *PreSync*. La CI n'accède jamais à la base |
 | Python | Petits modules uniquement (traitements longs, services internes). Pas de Postgres : au-delà, c'est un backend .NET |
 | Utilisateurs et droits | `ICurrentUser` ; rôles = groupes Authentik `<app>-<rôle>`, traduits en permissions par l'app ; impersonation par l'en-tête `X-Impersonate-User`, avec audit, et « Naviguer en tant que » dans le front |
-| Configuration | `appsettings.json` + `appsettings.Local.json` (sans secret) dans le dépôt de l'app ; **la config de prod vit dans `homelab`** (variables d'environnement), jamais dans le dépôt public de l'app |
+| Configuration | `appsettings.json` + `appsettings.Local.json` (sans secret) dans le dépôt de l'app ; **la config de prod vit dans `homelab`** (variables d'environnement), jamais dans le dépôt de l'app |
 | Jeux | Tour par tour et temps réel léger ; serveur qui fait autorité ; sauvegardes de partie versionnées. Action temps réel et client lourd : en réserve |
 | Tests | Unitaires, intégration contre le Postgres local (pas de Testcontainers), composants (Testing Library + MSW), Playwright + axe sur les parcours critiques. Couverture sans seuil bloquant |
 
