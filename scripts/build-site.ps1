@@ -107,6 +107,31 @@ $homelabPhases = foreach ($m in [regex]::Matches($roadmapText, '(?m)^\|\s*(H\d)\
 if (-not $homelabPhases) { $warnings.Add('docs/ROADMAP.md : tableau de la piste homelab introuvable ou illisible') }
 $homelabDone = @($homelabPhases | Where-Object State -eq 'done' | ForEach-Object Id)
 
+# The steps of the current homelab phase come from homelab/docs/03-roadmap.md, the private roadmap:
+# a numbered item under its "## Hn" heading is a step, done when it starts with a check mark.
+$homelabCurrent = $homelabPhases | Where-Object State -eq 'current' | Select-Object -First 1
+$homelabSteps = @()
+$homelabRoadmap = Join-Path $homelabDir 'docs' '03-roadmap.md'
+if ($homelabCurrent -and (Test-Path $homelabRoadmap)) {
+    $sections = (Get-Content $homelabRoadmap -Raw) -split '(?m)^## '
+    $section = $sections | Where-Object { $_ -match "^$($homelabCurrent.Id)\b" } | Select-Object -First 1
+    if ($section) {
+        $homelabSteps = @(foreach ($m in [regex]::Matches($section, '(?m)^(\d+)\.\s+(✅\s*)?(.+)$')) {
+            $title = if ($m.Groups[3].Value -match '^\*\*(.+?)\*\*') { $Matches[1] } else { $m.Groups[3].Value }
+            [pscustomobject]@{ No = [int] $m.Groups[1].Value; Done = $m.Groups[2].Success; Title = $title; Text = $m.Groups[3].Value }
+        })
+    }
+    if (-not $homelabSteps) { $warnings.Add("homelab/docs/03-roadmap.md : étapes de $($homelabCurrent.Id) introuvables (liste numérotée sous « ## $($homelabCurrent.Id) »)") }
+}
+elseif ($homelabCurrent) { $warnings.Add("homelab/docs/03-roadmap.md absent : pas de suivi des étapes de $($homelabCurrent.Id)") }
+$homelabStepsDone = @($homelabSteps | Where-Object Done).Count
+# The public roadmap repeats the counter in words ("étapes 1 à 3 sur 11"): it must match the private one.
+if ($homelabSteps -and $homelabCurrent.Note -match '(\d+)\s+sur\s+(\d+)') {
+    if ([int] $Matches[1] -ne $homelabStepsDone -or [int] $Matches[2] -ne $homelabSteps.Count) {
+        $warnings.Add("docs/ROADMAP.md : $($homelabCurrent.Id) dit « $($homelabCurrent.Note) », mais homelab/docs/03-roadmap.md compte $homelabStepsDone étape(s) faite(s) sur $($homelabSteps.Count)")
+    }
+}
+
 $reserve = @()
 $reserveAt = $roadmapText.IndexOf('## En réserve')
 if ($reserveAt -ge 0) {
@@ -249,7 +274,9 @@ if (Test-Path $adressage) {
         $block = ($text.Substring($at) -split '(?m)^## ', 3)[1]
         $machines = foreach ($m in [regex]::Matches($block, '(?m)^\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*$')) {
             $phase = if ($m.Groups[4].Value -match '(H\d)') { $Matches[1] } else { '' }
-            $state = if (-not $phase -or $homelabDone -contains $phase) { 'done' } else { 'todo' }
+            $name = $m.Groups[1].Value
+            $built = @($homelabSteps | Where-Object { $_.Done -and $_.Text -match "``$([regex]::Escape($name))``" }).Count -gt 0
+            $state = if (-not $phase -or $homelabDone -contains $phase -or $built) { 'done' } else { 'todo' }
             [pscustomobject]@{ Name = $m.Groups[1].Value; Ip = $m.Groups[2].Value; Role = $m.Groups[3].Value; Phase = $phase; State = $state
                                Guest = $m.Groups[3].Value -match '^(VM|LXC)\b' }
         }
@@ -328,14 +355,17 @@ else {
 # --- Page -----------------------------------------------------------------------------------------
 
 $servicesPct = [math]::Round((($donePhases.Count + $(if ($deliverables) { $delivDone / @($deliverables).Count } else { 0 })) / [math]::Max(1, @($phases).Count)) * 100)
-$homelabPct = [math]::Round(($homelabDone.Count / [math]::Max(1, @($homelabPhases).Count)) * 100)
+$homelabStepFraction = if ($homelabSteps) { $homelabStepsDone / $homelabSteps.Count } else { 0 }
+$homelabPct = [math]::Round((($homelabDone.Count + $homelabStepFraction) / [math]::Max(1, @($homelabPhases).Count)) * 100)
 
 # Une source illisible affiche « — » dans l'en-tête, jamais un chiffre faux : le signalement en dit la cause.
 $kpiPhase = if (-not $phases) { '—' } elseif ($null -eq $current) { 'Terminée' } else { "Phase $current" }
 $kpiServices = if ($phases) { "$servicesPct %" } else { '—' }
 $kpiServicesDetail = if ($phases) { "$($donePhases.Count)/$(@($phases).Count) phases · phase $current : $delivDone/$(@($deliverables).Count) livrables" } else { 'tableau des phases illisible' }
 $kpiHomelab = if ($homelabPhases) { "$homelabPct %" } else { '—' }
-$kpiHomelabDetail = if ($homelabPhases) { "$($homelabDone.Count)/$(@($homelabPhases).Count) phases" } else { 'tableau de la piste illisible' }
+$kpiHomelabDetail = if (-not $homelabPhases) { 'tableau de la piste illisible' }
+                    elseif ($homelabSteps) { "$($homelabDone.Count)/$(@($homelabPhases).Count) phases · $($homelabCurrent.Id) : $homelabStepsDone/$($homelabSteps.Count) étapes" }
+                    else { "$($homelabDone.Count)/$(@($homelabPhases).Count) phases" }
 if (-not $phases) { $servicesPct = 0 }
 if (-not $homelabPhases) { $homelabPct = 0 }
 $currentPhase = $phases | Where-Object Id -eq $current
@@ -512,7 +542,18 @@ foreach ($p in $homelabPhases) {
     $note = if ($p.State -eq 'done' -and $p.Note) { "<br><small class=""muted"">$(Format-Inline $p.Note)</small>" } else { '' }
     Out-Html "<tr><td>$($p.Id)</td><td>$(Format-Inline $p.Theme)$note</td><td>$(Format-Inline $p.Deps)</td><td>$(Get-Badge $p.State)</td></tr>"
 }
-Out-Html '</table></div></section>'
+Out-Html '</table></div>'
+if ($homelabSteps) {
+    Out-Html "<h3>$($homelabCurrent.Id) : étapes ($homelabStepsDone sur $($homelabSteps.Count))</h3>"
+    Out-Html "<p class=""muted"">Source : <a href=""$(Get-FileLink $homelabRoadmap)"">homelab/docs/03-roadmap.md</a>, une étape est faite quand elle commence par ✅.</p><ul class=""check"">"
+    $next = ($homelabSteps | Where-Object { -not $_.Done } | Select-Object -First 1).No
+    foreach ($s in $homelabSteps) {
+        $badge = if ($s.Done) { 'done' } elseif ($s.No -eq $next) { 'current' } else { 'todo' }
+        Out-Html "<li>$(Get-Badge $badge) $($s.No). $(Format-Inline $s.Title)</li>"
+    }
+    Out-Html '</ul>'
+}
+Out-Html '</section>'
 
 # Travail ouvert
 Out-Html '<section id="ouvert"><h2>Travail ouvert</h2>'
