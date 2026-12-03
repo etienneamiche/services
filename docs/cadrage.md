@@ -479,7 +479,7 @@ Objectif : mettre aux normes un site développé à côté, **sans tout refaire*
 
 **Les actions sur l'infra** (`tofu apply`, `ansible-playbook`, `kubectl apply`, `helm upgrade`, `argocd app sync`…) ne passent pas par des scripts racine. Le module `infra` du harness, installé dans `homelab` avant H1, les encadre par sa règle `infra-guard`. Chaque action est refusée avec un code. Elle passe une seule fois, relancée à l'identique, quand l'utilisateur a écrit `ok infra <code>` seul dans un message du chat. La règle exige aussi le cluster nommé (`--context` pour `kubectl`, `--kube-context` pour `helm`) et un plan OpenTofu enregistré. C'est une garde au mieux : l'agent tourne sous le compte de l'utilisateur.
 
-**Publication de `libs`** : par *trusted publishing* (OIDC depuis GitHub Actions) sur npm et PyPI. Aucun jeton longue durée n'est stocké. Pour nuget.org, la disponibilité de ce mode est à confirmer, sinon on utilise une clé d'API limitée au préfixe des paquets.
+**Publication de `libs`**, dès la phase 6 : par *trusted publishing* (OIDC depuis GitHub Actions) sur npm et PyPI. Aucun jeton longue durée n'est stocké. Pour nuget.org, la disponibilité de ce mode est à confirmer, sinon on utilise une clé d'API limitée au préfixe des paquets. La portée npm `@marblestudio` et le préfixe NuGet `MarbleStudio` sont à réserver avant : sur GitHub, le nom `marblestudio` appartient à une organisation tierce, donc ces paquets ne peuvent pas aller sur GitHub Packages.
 
 ---
 

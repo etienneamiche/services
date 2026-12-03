@@ -31,7 +31,7 @@
 | 10 | CI/CD | 9 |
 | 11 | Ce qui dépend de la plateforme k3s | 10 + H1 |
 
-> **Révision du 2026-12-02.** Les dépôts et les images des apps deviennent **privés** (cadrage §1 et §2). La phase 6 livre une **CI minimale**, avancée de la phase 10, pour que l'app de test de H1 soit une vraie app générée : `libs` publie ses paquets sur GitHub Packages, et chaque app pousse ses images sur GHCR. La phase 10 ajoute des **runners auto-hébergés** sur le cluster. Le backend reste en **.NET** et les modules en **Python** ; Rust est en réserve.
+> **Révision du 2026-12-02.** Les dépôts et les images des apps deviennent **privés** (cadrage §1 et §2). La phase 6 livre une **CI minimale**, avancée de la phase 10, pour que l'app de test de H1 soit une vraie app générée : `libs` publie ses paquets sur npm, nuget.org et PyPI, avancés eux aussi de la phase 10, et chaque app pousse ses images sur GHCR. La phase 10 ajoute des **runners auto-hébergés** sur le cluster. Le backend reste en **.NET** et les modules en **Python** ; Rust est en réserve.
 
 ---
 
@@ -235,17 +235,17 @@ Release **v0.3.0**.
 **Livrables**
 - `template-dotnet` (Controller → Service → Dal / Clients, test d'architecture, `scripts/db.ps1` pour `db-ops`) et `template-python` (module léger, option `jobs`).
 - Les options `postgres` (Docker en local, migrations DbUp) et `auth`, avec auth désactivée en local.
-- **Dans `libs`** : `MarbleStudio.Hosting` et `marblestudio-hosting` (logs, OpenTelemetry, Problem Details, sondes, validation, authentification, `ICurrentUser`, permissions, impersonation, `ServiceResult<T>`), et l'**exécutable de migration DbUp** (image commune). Une CI minimale de `libs` publie les paquets npm et NuGet sur **GitHub Packages**, et l'image de migration sur GHCR : `libs` est public, leur stockage est gratuit. `marblestudio-hosting` reste publié en local, GitHub Packages n'ayant pas de registre Python. npm, nuget.org et PyPI attendent la phase 10.
+- **Dans `libs`** : `MarbleStudio.Hosting` et `marblestudio-hosting` (logs, OpenTelemetry, Problem Details, sondes, validation, authentification, `ICurrentUser`, permissions, impersonation, `ServiceResult<T>`), et l'**exécutable de migration DbUp** (image commune). **Publiés par la CI de `libs`**, avancée de la phase 10 : les paquets sur **npm, nuget.org et PyPI** en *trusted publishing* (cadrage §14), l'image de migration sur GHCR, rendue publique. Ces registres se lisent sans jeton : ni la CI des apps ni le profil `dev` n'ont besoin d'un secret pour les installer. La portée npm `@marblestudio` et le préfixe NuGet `MarbleStudio` se réservent avant la première publication.
 - **Les secrets de dev** : `homelab/secrets/dev/<app>.sops.yaml`, injectés par `launch.ps1` via `sops exec-env`. Les scripts `secret-new.ps1` (valeur générée, jamais affichée, utilisable par un agent) et `secret-set.ps1` (saisie masquée par toi).
 - `setup-workstation.ps1` : outil `csharp-ls` (pour le plugin `csharp-lsp`).
-- **Une CI minimale des apps**, avancée de la phase 10. Comme tout fichier commun à la racine d'une app, son workflow vient du harness (cadrage §3). À chaque tag, il construit les images de l'app (front, back, migration) et les pousse, privées, sur GHCR. Il lit les paquets de `libs` sur GitHub Packages avec le `GITHUB_TOKEN` du workflow. Ni tests, ni GitVersion, ni PR dans `homelab` : ils restent en phase 10.
+- **Une CI minimale des apps**, avancée de la phase 10. Comme tout fichier commun à la racine d'une app, son workflow vient du harness (cadrage §3). À chaque tag, il construit les images de l'app (front, back, migration) et les pousse, privées, sur GHCR. Il installe les paquets de `libs` depuis npm et nuget.org, sans jeton, et pousse avec le `GITHUB_TOKEN` du workflow (`permissions: packages: write`). Ni tests, ni GitVersion, ni PR dans `homelab` : ils restent en phase 10.
 
 **Tests et critère de sortie.**
 - Les combinaisons « .NET seul », « .NET + React + BDD », « … + auth » et « Python + React (jobs) » sont générées, lancées et passent le doctor.
 - **`analyzers.globalconfig` tourne sur du vrai code.**
 - **Aucun fichier de secret en clair** n'apparaît sur le disque pendant leur exécution.
 - Un agent crée un secret par `secret-new.ps1` sans que sa valeur apparaisse dans la conversation.
-- **L'app de test de H1** (React + .NET + Postgres, dépôt privé) est générée par les templates, et un tag pousse ses images privées sur GHCR, construites avec les paquets de `libs` lus sur GitHub Packages.
+- **L'app de test de H1** (React + .NET + Postgres, dépôt privé) est générée par les templates, et un tag pousse ses images privées sur GHCR, construites avec les paquets de `libs` publiés sur npm et nuget.org.
 
 ---
 
@@ -306,7 +306,7 @@ Release **v0.3.0**.
 
   `homelab` et les apps, privés, gardent leur limite connue, faute de protection de branche gratuite : seuls le harness et la revue `auditor` les protègent.
 - GitVersion et le gitflow des apps, avec les images publiées, privées, sur GHCR. La CI complète des apps (build, tests, lint, gitleaks) remplace la CI minimale de la phase 6.
-- La publication de `libs` sur npm, PyPI et nuget.org en *trusted publishing*, qui remplace GitHub Packages, et le *playground* sur GitHub Pages.
+- Le *playground* sur GitHub Pages. La publication de `libs` sur npm, nuget.org et PyPI est déjà en place depuis la phase 6.
 - **La CI de `harness`** : génération de chaque archi, build, tests et Pester en `-Deep`.
 - Renovate (preset commun, tous les deux jours, fusion automatique des correctifs et des dépendances de dev).
 - **Des runners GitHub Actions auto-hébergés** sur le cluster k3s de la maison, si les 2 000 minutes mensuelles des dépôts privés ne suffisent plus. Leur facturation sur GitHub Free est à revérifier avant de les installer.
