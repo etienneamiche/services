@@ -349,6 +349,8 @@ L'infra a sa propre roadmap, dans `homelab/docs/03-roadmap.md` (dépôt privé).
 | H4 | IA locale | H1 | — |
 | H5 | Domotique | H3 | — |
 
+Le compteur d'étapes de la phase en cours se tient dans `homelab/docs/03-roadmap.md` : ses étapes sont la première liste numérotée de la section de la phase, et une étape faite commence par ✅. La page d'état le lit, et signale un écart avec celui de ce tableau. Elle compte une machine comme construite quand le titre en gras d'une étape faite la nomme entre accents graves.
+
 **Ordre retenu (2026-12-02).** La phase 4 est terminée, et H1 a commencé. Ses étapes 4 à 10 (la plateforme, puis l'app privée) et les phases 5 et 6 avancent chacune sur leur piste. L'étape 11, l'app de test publique, attend la phase 6 et clôt H1.
 
 **Dans `homelab` :**
