@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Services Desktop — Mockup</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --navy-950: #0b1020;
+      --navy-900: #11182a;
+      --navy-800: #1a2439;
+      --ink-900: #192135;
+      --ink-700: #465169;
+      --ink-500: #758096;
+      --line: #e4e8ef;
+      --surface: #ffffff;
+      --canvas: #f5f6fa;
+      --primary: #6558d9;
+      --primary-dark: #5246c3;
+      --primary-soft: #eeecff;
+      --green: #238b64;
+      --green-soft: #eaf7f1;
+      --amber: #b97616;
+      --amber-soft: #fff5df;
+      --shadow: 0 1px 2px rgba(20, 28, 48, .03), 0 5px 18px rgba(20, 28, 48, .035);
+    }
+
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; }
+    body {
+      font-family: "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+      color: var(--ink-900);
+      background: var(--canvas);
+      font-size: 13px;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input { font: inherit; }
+    button { color: inherit; }
+    svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+
+    .window { height: 100%; min-height: 720px; display: grid; grid-template-rows: 38px 1fr; overflow: hidden; }
+    .titlebar {
+      display: grid;
+      grid-template-columns: 228px 1fr 138px;
+      align-items: center;
+      color: #cbd2e1;
+      background: var(--navy-950);
+      user-select: none;
+    }
+    .brand { height: 100%; display: flex; align-items: center; gap: 9px; padding: 0 17px; }
+    .brand-mark {
+      width: 21px; height: 21px; border-radius: 6px;
+      display: grid; grid-template-columns: repeat(2, 4px); grid-template-rows: repeat(2, 4px);
+      gap: 3px; place-content: center;
+      background: linear-gradient(145deg, #8074ef, #5547c5);
+      box-shadow: 0 0 0 1px rgba(255,255,255,.12) inset;
+    }
+    .brand-mark i { display: block; width: 4px; height: 4px; border-radius: 1px; background: white; }
+    .brand-name { color: #f4f5fb; font-size: 12px; font-weight: 650; letter-spacing: .1px; }
+    .local-badge { margin-left: 2px; color: #939eb5; font-size: 8px; font-weight: 700; letter-spacing: 1px; border: 1px solid #30394c; padding: 2px 4px; border-radius: 4px; }
+    .workspace-path { justify-self: center; display: flex; gap: 7px; align-items: center; font-size: 11px; color: #9aa5ba; }
+    .workspace-path svg { width: 13px; height: 13px; }
+    .window-controls { height: 100%; display: grid; grid-template-columns: repeat(3, 46px); }
+    .window-controls span { display: grid; place-items: center; }
+    .window-controls span:last-child:hover { background: #c42b1c; color: white; }
+    .window-controls svg { width: 13px; height: 13px; stroke-width: 1.4; }
+
+    .shell { min-height: 0; display: grid; grid-template-columns: 228px minmax(0, 1fr); }
+    .sidebar {
+      min-height: 0; background: var(--navy-900); color: #aab4c7;
+      padding: 18px 12px 14px; display: flex; flex-direction: column;
+    }
+    .nav-label { padding: 0 11px; margin: 2px 0 8px; font-size: 9px; font-weight: 700; letter-spacing: 1.25px; color: #66738c; text-transform: uppercase; }
+    .nav { display: grid; gap: 4px; }
+    .nav-item {
+      position: relative; display: flex; align-items: center; gap: 11px;
+      height: 38px; padding: 0 11px; border-radius: 7px; font-size: 12px; font-weight: 500;
+    }
+    .nav-item svg { width: 17px; height: 17px; color: #8d99af; }
+    .nav-item.active { background: linear-gradient(90deg, rgba(107,92,221,.24), rgba(107,92,221,.12)); color: #f2f0ff; }
+    .nav-item.active::before { content: ""; position: absolute; left: -12px; height: 22px; width: 3px; border-radius: 0 3px 3px 0; background: #8b7ef1; }
+    .nav-item.active svg { color: #a99ffa; }
+    .nav-count { margin-left: auto; min-width: 20px; height: 19px; padding: 0 6px; border-radius: 10px; display: grid; place-items: center; background: #242f45; color: #aeb8ca; font-size: 10px; }
+    .nav-item.active .nav-count { background: rgba(139,126,241,.19); color: #c7c0ff; }
+    .running-nav { margin-top: 25px; }
+    .running-title { display: flex; align-items: center; justify-content: space-between; padding-right: 10px; }
+    .running-title .nav-label { margin-bottom: 8px; }
+    .running-title > span:last-child { font-size: 9px; color: #58c49a; margin-top: -7px; }
+    .running-app { display: flex; align-items: center; gap: 9px; padding: 8px 11px; }
+    .app-mini-icon { width: 27px; height: 27px; border-radius: 7px; display: grid; place-items: center; background: #24304a; color: #b8b0ff; font-size: 11px; font-weight: 700; }
+    .running-app strong { display: block; color: #d8deea; font-size: 11px; font-weight: 600; }
+    .running-app small { display: block; margin-top: 2px; color: #6f7d96; font-size: 9px; }
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; background: #37b981; box-shadow: 0 0 0 3px rgba(55,185,129,.1); }
+    .running-app .status-dot { margin-left: auto; width: 6px; height: 6px; }
+    .sidebar-bottom { margin-top: auto; }
+    .doctor-mini { padding: 12px; border: 1px solid #28344a; border-radius: 9px; background: rgba(255,255,255,.018); }
+    .doctor-mini-top { display: flex; align-items: center; gap: 8px; color: #d9e2ee; font-size: 11px; font-weight: 600; }
+    .doctor-mini-top svg { width: 15px; height: 15px; color: #58c49a; }
+    .doctor-mini p { margin: 7px 0 0 23px; color: #75839c; font-size: 10px; }
+    .sidebar-footer { display: flex; align-items: center; gap: 8px; margin-top: 13px; padding: 0 3px; font-size: 10px; color: #65738b; }
+    .sidebar-footer svg { width: 13px; height: 13px; }
+
+    .main { min-width: 0; min-height: 0; display: grid; grid-template-rows: 63px minmax(0, 1fr); }
+    .topbar { display: flex; align-items: center; gap: 20px; padding: 0 28px; background: rgba(255,255,255,.9); border-bottom: 1px solid var(--line); }
+    .search { width: min(390px, 42vw); height: 34px; display: flex; align-items: center; gap: 9px; padding: 0 10px; border: 1px solid #e0e5ec; background: #f7f8fb; border-radius: 7px; color: #8a94a7; }
+    .search svg { width: 15px; height: 15px; }
+    .search span { font-size: 11px; }
+    .search kbd { margin-left: auto; border: 1px solid #dce1e9; background: white; color: #8a94a7; border-radius: 4px; padding: 1px 5px; font: 9px "Segoe UI", sans-serif; }
+    .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 17px; }
+    .sync { display: flex; align-items: center; gap: 6px; color: #8a94a7; font-size: 10px; }
+    .sync svg { width: 13px; height: 13px; }
+    .icon-button { width: 32px; height: 32px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 7px; background: white; color: #647086; }
+    .icon-button svg { width: 15px; height: 15px; }
+    .avatar { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #e9e6ff; color: #5d51bd; font-size: 10px; font-weight: 700; }
+
+    .content { min-height: 0; overflow: auto; padding: 22px 28px 24px; }
+    .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+    h1 { font-size: 24px; line-height: 1.15; letter-spacing: -.45px; margin: 0 0 6px; font-weight: 700; }
+    .subtitle { color: var(--ink-500); margin: 0; font-size: 11px; }
+    .heading-actions { display: flex; gap: 9px; }
+    .button { height: 34px; padding: 0 13px; border-radius: 7px; border: 1px solid #dfe3eb; background: white; display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-size: 11px; font-weight: 600; box-shadow: 0 1px 1px rgba(20,28,48,.02); }
+    .button svg { width: 14px; height: 14px; }
+    .button.primary { color: white; border-color: var(--primary); background: var(--primary); box-shadow: 0 3px 8px rgba(101,88,217,.18); }
+    .button.primary:hover { background: var(--primary-dark); }
+    .button.small { height: 29px; padding: 0 10px; font-size: 10px; }
+
+    .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; margin-top: 19px; }
+    .stat { min-width: 0; display: flex; align-items: center; gap: 12px; height: 78px; padding: 0 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
+    .stat-icon { width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; color: #6558d9; background: #f0eeff; }
+    .stat-icon.green { color: var(--green); background: var(--green-soft); }
+    .stat-icon.blue { color: #3978b9; background: #edf5fc; }
+    .stat-icon.amber { color: var(--amber); background: var(--amber-soft); }
+    .stat-icon svg { width: 17px; height: 17px; }
+    .stat-value { font-size: 20px; line-height: 1; font-weight: 700; letter-spacing: -.3px; }
+    .stat-label { margin-top: 5px; color: var(--ink-500); font-size: 10px; }
+    .stat-detail { margin-left: auto; align-self: flex-start; margin-top: 17px; color: #8a94a7; font-size: 9px; }
+
+    .dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(275px, .8fr); gap: 18px; margin-top: 18px; align-items: stretch; }
+    .card { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); overflow: hidden; }
+    .card-header { height: 49px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #edf0f4; }
+    .card-title { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; }
+    .card-title svg { width: 15px; height: 15px; color: #7c879a; }
+    .text-button { display: inline-flex; align-items: center; gap: 4px; color: #685bd0; border: 0; background: transparent; font-size: 10px; font-weight: 600; }
+    .text-button svg { width: 12px; height: 12px; }
+    .apps-card { min-height: 300px; }
+    .apps-content { padding: 13px 14px 12px; }
+    .app-running { border: 1px solid #e2e6ee; border-radius: 9px; overflow: hidden; }
+    .app-header { display: flex; align-items: center; gap: 10px; padding: 11px 12px; }
+    .app-logo { width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; background: #eeecff; color: #6659cf; font-size: 14px; font-weight: 750; }
+    .app-logo.game { background: #edf5fc; color: #3978b9; }
+    .app-name { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; }
+    .app-meta { margin-top: 3px; color: #8993a5; font-size: 9px; }
+    .pill { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 7px; border-radius: 9px; font-size: 8px; font-weight: 650; }
+    .pill.running { color: #19744f; background: var(--green-soft); }
+    .pill.stopped { color: #748095; background: #f0f2f6; }
+    .pill .status-dot { width: 5px; height: 5px; box-shadow: none; }
+    .app-actions { margin-left: auto; display: flex; gap: 6px; }
+    .components { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid #edf0f4; border-bottom: 1px solid #edf0f4; background: #fafbfc; }
+    .component { padding: 10px 12px; border-right: 1px solid #e9edf2; }
+    .component:last-child { border-right: 0; }
+    .component-name { display: flex; align-items: center; gap: 6px; color: #38445a; font-size: 10px; font-weight: 600; }
+    .component-name svg { width: 13px; height: 13px; color: #7a869a; }
+    .component-status { display: flex; align-items: center; gap: 5px; margin-top: 5px; color: #238b64; font-size: 9px; }
+    .component-status .status-dot { width: 5px; height: 5px; box-shadow: none; }
+    .component-port { margin-left: auto; color: #909aac; font-family: Consolas, monospace; font-size: 8px; }
+    .app-footer { height: 32px; padding: 0 12px; display: flex; align-items: center; color: #8993a5; font-size: 9px; }
+    .app-footer strong { color: #5d697d; font-weight: 550; }
+    .app-footer .text-button { margin-left: auto; font-size: 9px; }
+    .app-stopped { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 9px 11px; border: 1px solid #e7eaf0; border-radius: 8px; }
+    .app-stopped .app-logo { width: 30px; height: 30px; font-size: 12px; }
+    .app-stopped .app-actions { align-items: center; }
+
+    .side-stack { display: grid; grid-template-rows: auto 1fr; gap: 13px; }
+    .quick-actions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; padding: 13px; }
+    .quick-action { min-height: 72px; padding: 11px; border: 1px solid #e6e9f0; border-radius: 8px; background: #fcfcfe; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; }
+    .quick-action .icon { width: 27px; height: 27px; border-radius: 7px; color: #6558d9; background: #efedff; }
+    .quick-action:nth-child(2) .icon { color: #3978b9; background: #edf5fc; }
+    .quick-action:nth-child(3) .icon { color: #238b64; background: #eaf7f1; }
+    .quick-action:nth-child(4) .icon { color: #b97616; background: #fff5df; }
+    .quick-action svg { width: 14px; height: 14px; }
+    .quick-action span:last-child { font-size: 10px; font-weight: 600; color: #465169; }
+    .health-card { padding: 13px 15px; }
+    .health-top { display: flex; align-items: center; gap: 10px; }
+    .health-check { width: 31px; height: 31px; display: grid; place-items: center; border-radius: 50%; background: var(--green-soft); color: var(--green); }
+    .health-check svg { width: 16px; height: 16px; }
+    .health-title { font-size: 11px; font-weight: 700; }
+    .health-subtitle { margin-top: 3px; color: #8993a5; font-size: 9px; }
+    .health-link { margin-left: auto; color: #7b8698; }
+    .health-link svg { width: 14px; height: 14px; }
+    .health-warning { display: flex; align-items: center; gap: 6px; margin-top: 11px; padding-top: 10px; border-top: 1px solid #edf0f4; color: #9b6a1c; font-size: 9px; }
+    .health-warning svg { width: 12px; height: 12px; }
+
+    .bottom-grid { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(275px, .8fr); gap: 18px; margin-top: 18px; }
+    .activity-list { padding: 3px 15px; }
+    .activity-row { min-height: 42px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #f0f2f5; }
+    .activity-row:last-child { border-bottom: 0; }
+    .activity-icon { width: 25px; height: 25px; border-radius: 7px; display: grid; place-items: center; color: #238b64; background: #eaf7f1; }
+    .activity-icon.violet { color: #6558d9; background: #efedff; }
+    .activity-icon svg { width: 12px; height: 12px; }
+    .activity-name { font-size: 10px; font-weight: 600; }
+    .activity-meta { margin-top: 2px; color: #909aac; font-size: 8px; }
+    .activity-result { margin-left: auto; text-align: right; color: #238b64; font-size: 9px; }
+    .activity-result small { display: block; color: #9aa3b3; margin-top: 2px; font-size: 8px; }
+    .repo-list { padding: 5px 15px; }
+    .repo-row { min-height: 47px; display: flex; align-items: center; gap: 9px; border-bottom: 1px solid #f0f2f5; }
+    .repo-row:last-child { border-bottom: 0; }
+    .repo-icon { color: #7b8698; }
+    .repo-icon svg { width: 14px; height: 14px; }
+    .repo-name { font-size: 10px; font-weight: 600; }
+    .repo-branch { display: flex; align-items: center; gap: 3px; margin-top: 3px; color: #929cac; font-size: 8px; }
+    .repo-branch svg { width: 9px; height: 9px; }
+    .repo-state { margin-left: auto; padding: 3px 6px; border-radius: 5px; background: var(--amber-soft); color: #a36d18; font-size: 8px; white-space: nowrap; }
+    .repo-state.dirty { background: #f0f2f6; color: #6d788b; }
+
+    @media (max-width: 1120px) {
+      .titlebar { grid-template-columns: 200px 1fr 138px; }
+      .shell { grid-template-columns: 200px minmax(0, 1fr); }
+      .content, .topbar { padding-left: 20px; padding-right: 20px; }
+      .stat-detail { display: none; }
+      .dashboard-grid, .bottom-grid { grid-template-columns: minmax(0, 1.5fr) minmax(245px, .8fr); gap: 13px; }
+    }
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10M9 20v-6h6v6"/></symbol>
+    <symbol id="i-repo" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 5.5v14M8 7h8"/></symbol>
+    <symbol id="i-apps" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+    <symbol id="i-task" viewBox="0 0 24 24"><path d="M9 5h10M9 12h10M9 19h10"/><path d="m3 5 1 1 2-2M3 12l1 1 2-2M3 19l1 1 2-2"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 1.4 4.6L18 9l-4.6 1.4L12 15l-1.4-4.6L6 9l4.6-1.4zM19 15l.7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7zM5 14l.7 2.3L8 17l-2.3.7L5 20l-.7-2.3L2 17l2.3-.7z"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l2-7 4 14 2-7h6"/></symbol>
+    <symbol id="i-doctor" viewBox="0 0 24 24"><path d="M12 3 4 6v5c0 5 3.4 8.5 8 10 4.6-1.5 8-5 8-10V6z"/><path d="m8.5 12 2.2 2.2 4.8-5"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-square" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 8a7 7 0 0 1 11.4-1L20 12M4 12l2.5 5a7 7 0 0 0 11.4-1"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01M11 7h6M11 17h6"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 9-4 3 4 3M16 9l4 3-4 3M14 5l-4 14"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
+    <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="18" cy="19" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10M8 7c5 0 3 10 8 10"/></symbol>
+    <symbol id="i-warning" viewBox="0 0 24 24"><path d="M10.3 4.1 2.6 18a2 2 0 0 0 1.8 3h15.2a2 2 0 0 0 1.8-3L13.7 4.1a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+  </svg>
+
+  <div class="window">
+    <header class="titlebar">
+      <div class="brand">
+        <span class="brand-mark"><i></i><i></i><i></i><i></i></span>
+        <span class="brand-name">Services Desktop</span>
+        <span class="local-badge">LOCAL</span>
+      </div>
+      <div class="workspace-path"><svg><use href="#i-folder"/></svg>C:\repo\services</div>
+      <div class="window-controls">
+        <span><svg><use href="#i-minus"/></svg></span>
+        <span><svg><use href="#i-square"/></svg></span>
+        <span><svg><use href="#i-close"/></svg></span>
+      </div>
+    </header>
+
+    <div class="shell">
+      <aside class="sidebar">
+        <div class="nav-label">Espace de travail</div>
+        <nav class="nav">
+          <div class="nav-item active"><svg><use href="#i-home"/></svg>Vue d’ensemble</div>
+          <div class="nav-item"><svg><use href="#i-repo"/></svg>Dépôts<span class="nav-count">12</span></div>
+          <div class="nav-item"><svg><use href="#i-apps"/></svg>Applications<span class="nav-count">4</span></div>
+          <div class="nav-item"><svg><use href="#i-task"/></svg>Tâches</div>
+          <div class="nav-item"><svg><use href="#i-spark"/></svg>Génération</div>
+          <div class="nav-item"><svg><use href="#i-activity"/></svg>Activité</div>
+          <div class="nav-item"><svg><use href="#i-doctor"/></svg>Diagnostics<span class="nav-count">1</span></div>
+        </nav>
+
+        <div class="running-nav">
+          <div class="running-title"><span class="nav-label">En cours</span><span>1 app</span></div>
+          <div class="running-app">
+            <span class="app-mini-icon">f</span>
+            <span><strong>feedback</strong><small>3 composants</small></span>
+            <span class="status-dot"></span>
+          </div>
+        </div>
+
+        <div class="sidebar-bottom">
+          <div class="doctor-mini">
+            <div class="doctor-mini-top"><svg><use href="#i-doctor"/></svg>Poste opérationnel</div>
+            <p>0 erreur · 1 avertissement</p>
+          </div>
+          <div class="sidebar-footer"><svg><use href="#i-settings"/></svg>Préférences<span style="margin-left:auto">v0.1</span></div>
+        </div>
+      </aside>
+
+      <main class="main">
+        <div class="topbar">
+          <div class="search"><svg><use href="#i-search"/></svg><span>Rechercher un dépôt, une app, une tâche…</span><kbd>Ctrl K</kbd></div>
+          <div class="topbar-right">
+            <span class="sync"><svg><use href="#i-refresh"/></svg>Actualisé à l’instant</span>
+            <span class="icon-button"><svg><use href="#i-bell"/></svg></span>
+            <span class="avatar">EA</span>
+          </div>
+        </div>
+
+        <div class="content">
+          <section class="page-heading">
+            <div>
+              <h1>Vue d’ensemble</h1>
+              <p class="subtitle">Vos applications, dépôts et outils de développement local.</p>
+            </div>
+            <div class="heading-actions">
+              <button class="button"><svg><use href="#i-plus"/></svg>Nouveau projet</button>
+              <button class="button primary"><svg><use href="#i-play"/></svg>Lancer une app</button>
+            </div>
+          </section>
+
+          <section class="stats">
+            <div class="stat">
+              <span class="stat-icon green"><svg><use href="#i-activity"/></svg></span>
+              <div><div class="stat-value">3</div><div class="stat-label">Composants actifs</div></div>
+              <span class="stat-detail">Tous sains</span>
+            </div>
+            <div class="stat">
+              <span class="stat-icon"><svg><use href="#i-repo"/></svg></span>
+              <div><div class="stat-value">12</div><div class="stat-label">Dépôts suivis</div></div>
+              <span class="stat-detail">4 actifs</span>
+            </div>
+            <div class="stat">
+              <span class="stat-icon blue"><svg><use href="#i-task"/></svg></span>
+              <div><div class="stat-value">8</div><div class="stat-label">Tâches aujourd’hui</div></div>
+              <span class="stat-detail">100 % réussies</span>
+            </div>
+            <div class="stat">
+              <span class="stat-icon amber"><svg><use href="#i-warning"/></svg></span>
+              <div><div class="stat-value">1</div><div class="stat-label">Point d’attention</div></div>
+              <span class="stat-detail">Mise à jour</span>
+            </div>
+          </section>
+
+          <div class="dashboard-grid">
+            <section class="card apps-card">
+              <div class="card-header">
+                <div class="card-title"><svg><use href="#i-apps"/></svg>Applications</div>
+                <button class="text-button">Toutes les applications<svg><use href="#i-arrow"/></svg></button>
+              </div>
+              <div class="apps-content">
+                <article class="app-running">
+                  <div class="app-header">
+                    <span class="app-logo">f</span>
+                    <div>
+                      <div class="app-name">feedback <span class="pill running"><span class="status-dot"></span>En cours</span></div>
+                      <div class="app-meta">.NET 10 · React · PostgreSQL</div>
+                    </div>
+                    <div class="app-actions">
+                      <button class="button small"><svg><use href="#i-external"/></svg>Ouvrir</button>
+                      <button class="button small" title="Arrêter"><svg><use href="#i-stop"/></svg></button>
+                    </div>
+                  </div>
+                  <div class="components">
+                    <div class="component">
+                      <div class="component-name"><svg><use href="#i-db"/></svg>PostgreSQL</div>
+                      <div class="component-status"><span class="status-dot"></span>Prêt<span class="component-port">:5432</span></div>
+                    </div>
+                    <div class="component">
+                      <div class="component-name"><svg><use href="#i-server"/></svg>Backend</div>
+                      <div class="component-status"><span class="status-dot"></span>Sain<span class="component-port">:5042</span></div>
+                    </div>
+                    <div class="component">
+                      <div class="component-name"><svg><use href="#i-monitor"/></svg>Frontend</div>
+                      <div class="component-status"><span class="status-dot"></span>Prêt<span class="component-port">:5173</span></div>
+                    </div>
+                  </div>
+                  <div class="app-footer">Démarré il y a 18 min<span style="margin:0 6px">·</span><strong>3/3 composants sains</strong><button class="text-button">Gérer<svg><use href="#i-chevron"/></svg></button></div>
+                </article>
+
+                <article class="app-stopped">
+                  <span class="app-logo game">q</span>
+                  <div>
+                    <div class="app-name">quiz-party <span class="pill stopped">Arrêtée</span></div>
+                    <div class="app-meta">.NET 10 · SignalR · React</div>
+                  </div>
+                  <div class="app-actions"><button class="button small"><svg><use href="#i-play"/></svg>Lancer</button></div>
+                </article>
+              </div>
+            </section>
+
+            <div class="side-stack">
+              <section class="card">
+                <div class="card-header"><div class="card-title"><svg><use href="#i-spark"/></svg>Actions rapides</div></div>
+                <div class="quick-actions">
+                  <button class="quick-action"><span class="icon"><svg><use href="#i-play"/></svg></span><span>Lancer une app</span></button>
+                  <button class="quick-action"><span class="icon"><svg><use href="#i-plus"/></svg></span><span>Nouveau projet</span></button>
+                  <button class="quick-action"><span class="icon"><svg><use href="#i-db"/></svg></span><span>Migration BDD</span></button>
+                  <button class="quick-action"><span class="icon"><svg><use href="#i-code"/></svg></span><span>Client OpenAPI</span></button>
+                </div>
+              </section>
+              <section class="card health-card">
+                <div class="health-top">
+                  <span class="health-check"><svg><use href="#i-check"/></svg></span>
+                  <div><div class="health-title">Tout est opérationnel</div><div class="health-subtitle">Doctor exécuté il y a 12 min</div></div>
+                  <span class="health-link"><svg><use href="#i-chevron"/></svg></span>
+                </div>
+                <div class="health-warning"><svg><use href="#i-warning"/></svg>Harness v0.3.0 disponible pour template-react</div>
+              </section>
+            </div>
+          </div>
+
+          <div class="bottom-grid">
+            <section class="card">
+              <div class="card-header"><div class="card-title"><svg><use href="#i-activity"/></svg>Activité récente</div><button class="text-button">Voir l’historique<svg><use href="#i-arrow"/></svg></button></div>
+              <div class="activity-list">
+                <div class="activity-row">
+                  <span class="activity-icon violet"><svg><use href="#i-code"/></svg></span>
+                  <div><div class="activity-name">Génération du client OpenAPI</div><div class="activity-meta">feedback · frontend</div></div>
+                  <div class="activity-result">Terminé<small>il y a 2 min · 4 fichiers</small></div>
+                </div>
+                <div class="activity-row">
+                  <span class="activity-icon"><svg><use href="#i-check"/></svg></span>
+                  <div><div class="activity-name">Tests du backend</div><div class="activity-meta">feedback · dotnet test</div></div>
+                  <div class="activity-result">128 réussis<small>il y a 14 min · 18,4 s</small></div>
+                </div>
+                <div class="activity-row">
+                  <span class="activity-icon violet"><svg><use href="#i-terminal"/></svg></span>
+                  <div><div class="activity-name">Migration appliquée et code EF régénéré</div><div class="activity-meta">feedback · 0007.42.feedback-status.sql</div></div>
+                  <div class="activity-result">Terminé<small>il y a 32 min · 7 fichiers</small></div>
+                </div>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-header"><div class="card-title"><svg><use href="#i-repo"/></svg>Dépôts à surveiller</div><button class="text-button">Voir tout<svg><use href="#i-arrow"/></svg></button></div>
+              <div class="repo-list">
+                <div class="repo-row">
+                  <span class="repo-icon"><svg><use href="#i-repo"/></svg></span>
+                  <div><div class="repo-name">template-react</div><div class="repo-branch"><svg><use href="#i-git"/></svg>main</div></div>
+                  <span class="repo-state">Mise à jour</span>
+                </div>
+                <div class="repo-row">
+                  <span class="repo-icon"><svg><use href="#i-repo"/></svg></span>
+                  <div><div class="repo-name">libs</div><div class="repo-branch"><svg><use href="#i-git"/></svg>feature/theme-tokens</div></div>
+                  <span class="repo-state dirty">3 modifications</span>
+                </div>
+                <div class="repo-row">
+                  <span class="repo-icon"><svg><use href="#i-repo"/></svg></span>
+                  <div><div class="repo-name">harness</div><div class="repo-branch"><svg><use href="#i-git"/></svg>main</div></div>
+                  <span class="repo-state dirty">2 en attente</span>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

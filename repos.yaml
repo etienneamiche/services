@@ -33,12 +33,12 @@ repos:
   - name: template-react
     kind: template
     visibility: public
-    status: planned        # phase 5
+    status: active         # phase 5
 
   - name: libs
     kind: libs
     visibility: public
-    status: planned        # phase 5
+    status: active         # phase 5
 
   - name: template-dotnet
     kind: template

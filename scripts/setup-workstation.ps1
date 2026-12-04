@@ -41,7 +41,9 @@ $tools = @(
     @{ Name = 'gh';        Cmd = 'gh';        Min = '2.60';  Roles = 'dev', 'admin'; Source = 'winget:GitHub.cli' }
     @{ Name = 'uv';        Cmd = 'uv';        Min = '0.5';   Roles = 'dev', 'admin'; Source = 'winget:astral-sh.uv' }
     @{ Name = 'copier';    Cmd = 'copier';    Min = '9.4';   Roles = 'dev', 'admin'; Source = 'uvtool:copier' }
-    @{ Name = 'node';      Cmd = 'node';      Min = '22.0';  Roles = 'dev', 'admin'; Source = 'winget:OpenJS.NodeJS.LTS' }
+    @{ Name = 'node';      Cmd = 'node';      Min = '24.0';  Roles = 'dev', 'admin'; Source = 'winget:OpenJS.NodeJS.LTS' }
+    # pnpm par winget : Node 25 et suivants ne livrent plus corepack. Chaque projet fixe sa version par `packageManager`.
+    @{ Name = 'pnpm';      Cmd = 'pnpm';      Min = '10.0';  Roles = 'dev', 'admin'; Source = 'winget:pnpm.pnpm' }
     @{ Name = 'dotnet';    Cmd = 'dotnet';    Min = '10.0';  Roles = 'dev', 'admin'; Source = 'winget:Microsoft.DotNet.SDK.10' }
     @{ Name = 'docker';    Cmd = 'docker';    Min = '27.0';  Roles = 'dev', 'admin'; Source = 'winget:Docker.DockerDesktop' }
     @{ Name = 'gitleaks';  Cmd = 'gitleaks';  Min = '8.18';  Roles = 'dev', 'admin'; Source = 'winget:Gitleaks.Gitleaks'; Args = @('version') }
@@ -83,7 +85,10 @@ function Install-Tool($tool) {
     $kind, $target = $tool.Source -split ':', 2
     switch ($kind) {
         'winget' {
-            $verb = if (Get-Command $tool.Cmd -ErrorAction SilentlyContinue) { 'upgrade' } else { 'install' }
+            # Mise à jour seulement si winget connaît l'outil sous cet identifiant : un Node posé par
+            # OpenJS.NodeJS.22, par exemple, ne se met pas à jour par OpenJS.NodeJS.LTS, il s'installe par-dessus.
+            winget list --id $target --exact --disable-interactivity *> $null
+            $verb = if ($LASTEXITCODE -eq 0) { 'upgrade' } else { 'install' }
             if ($PSCmdlet.ShouldProcess($target, "winget $verb")) {
                 winget $verb --id $target --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Host
                 Update-SessionPath

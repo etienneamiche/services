@@ -226,7 +226,7 @@ Release **v0.3.0**.
 - Le *playground* de thèmes, lancé en local (il passera sur GitHub Pages en phase 10).
 - `new-project.ps1`, dans sa version sans étape d'infra, avec `codegraph init`.
 - `launch.ps1`, à la racine et dans le projet.
-- `setup-workstation.ps1` : pnpm à jour (installé via corepack), Node 24 LTS.
+- `setup-workstation.ps1` : Node 24 au moins (la LTS de winget) et pnpm 10 au moins, installé par winget : Node 25 et suivants ne livrent plus corepack. Chaque projet fixe sa version de pnpm par `packageManager`.
 - Options de `template-react` : `api` (`openapi` · `none`), `auth` (`none` · `forward-auth` · `oidc`), `google`, `realtime`.
 
 **Tests et critère de sortie**
