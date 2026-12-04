@@ -81,6 +81,10 @@ function Get-Version($tool, [string[]] $VersionArgs) {
     finally { foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) } }
 }
 
+# Code de sortie du dernier winget lancé pour chaque outil : le bilan distingue un échec de winget
+# d'une installation réussie mais masquée par une autre copie de l'outil.
+$script:wingetExit = @{}
+
 function Install-Tool($tool) {
     $kind, $target = $tool.Source -split ':', 2
     switch ($kind) {
@@ -91,6 +95,7 @@ function Install-Tool($tool) {
                 winget list --id $target --exact --disable-interactivity *> $null
                 $verb = if ($LASTEXITCODE -eq 0) { 'upgrade' } else { 'install' }
                 winget $verb --id $target --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Host
+                $script:wingetExit[$tool.Name] = $LASTEXITCODE
                 Update-SessionPath
             }
         }
@@ -124,9 +129,10 @@ foreach ($tool in $tools | Where-Object { $_.Roles -contains $Role }) {
     elseif ($current -lt $min) {
         # Une mise à jour qui n'a rien changé : la commande trouvée vient d'ailleurs (pnpm par son
         # installeur autonome, par exemple) et passe avant celle de winget dans le PATH.
-        $hint = if ($needsAction -and -not $Check -and -not $isManual -and -not $WhatIfPreference) {
-            "la commande trouvée ($((Get-Command $tool.Cmd).Source)) ne vient pas de $($tool.Source) : la désinstaller, puis relancer avec -Upgrade"
-        } else { 'relancer avec -Upgrade' }
+        $exit = $script:wingetExit[$tool.Name]
+        $hint = if ($null -eq $exit) { 'relancer avec -Upgrade' }
+                elseif ($exit -ne 0) { "winget a échoué (code $exit) : voir sa sortie ci-dessus, puis relancer avec -Upgrade" }
+                else { "winget a réussi, mais la commande trouvée ($((Get-Command $tool.Cmd).Source)) passe avant la sienne : la désinstaller, puis relancer avec -Upgrade" }
         Add-Result $tool.Name 'WARN' "$current < $min ($hint)"
     }
     else {
