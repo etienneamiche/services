@@ -56,7 +56,7 @@
   7. pour l'accès aux secrets : clé age du poste, puis `add-workstation-key.ps1`, lancé **depuis un poste qui a déjà accès** ;
   8. vérification finale.
 - **`scripts/setup-workstation.ps1`**, **idempotent** (on peut le relancer sans risque), avec deux profils :
-  - `-Role dev` : outils de développement (`gh`, `uv`, `copier`, `gitleaks`, `codegraph`, `node`, `dotnet`, `docker`, `git-cliff`, Claude Code), **sans accès à l'infra** ;
+  - `-Role dev` : outils de développement (`gh`, `uv`, `copier`, `gitleaks`, `codegraph`, `node`, `pnpm`, `dotnet`, `docker`, `git-cliff`, Claude Code), **sans accès à l'infra** ;
   - `-Role admin` : `dev` + `sops`, `age`, `kubectl`, `tofu`, Ansible (dans WSL Ubuntu, installé par `uv` sans `sudo`), génération de la clé age du poste.
 - `services` initialisé en dépôt Git, avec le `.gitignore` en liste blanche.
 - `repos.yaml` : `services` et `homelab` actifs, les autres dépôts en `planned`.

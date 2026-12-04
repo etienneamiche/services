@@ -87,9 +87,9 @@ function Install-Tool($tool) {
         'winget' {
             # Mise à jour seulement si winget connaît l'outil sous cet identifiant : un Node posé par
             # OpenJS.NodeJS.22, par exemple, ne se met pas à jour par OpenJS.NodeJS.LTS, il s'installe par-dessus.
-            winget list --id $target --exact --disable-interactivity *> $null
-            $verb = if ($LASTEXITCODE -eq 0) { 'upgrade' } else { 'install' }
-            if ($PSCmdlet.ShouldProcess($target, "winget $verb")) {
+            if ($PSCmdlet.ShouldProcess($target, 'winget install ou upgrade')) {
+                winget list --id $target --exact --disable-interactivity *> $null
+                $verb = if ($LASTEXITCODE -eq 0) { 'upgrade' } else { 'install' }
                 winget $verb --id $target --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Host
                 Update-SessionPath
             }
@@ -122,7 +122,12 @@ foreach ($tool in $tools | Where-Object { $_.Roles -contains $Role }) {
         Add-Result $tool.Name 'FAIL' "absent → $hint"
     }
     elseif ($current -lt $min) {
-        Add-Result $tool.Name 'WARN' "$current < $min (relancer avec -Upgrade)"
+        # Une mise à jour qui n'a rien changé : la commande trouvée vient d'ailleurs (pnpm par son
+        # installeur autonome, par exemple) et passe avant celle de winget dans le PATH.
+        $hint = if ($needsAction -and -not $Check -and -not $isManual -and -not $WhatIfPreference) {
+            "la commande trouvée ($((Get-Command $tool.Cmd).Source)) ne vient pas de $($tool.Source) : la désinstaller, puis relancer avec -Upgrade"
+        } else { 'relancer avec -Upgrade' }
+        Add-Result $tool.Name 'WARN' "$current < $min ($hint)"
     }
     else {
         Add-Result $tool.Name 'OK' "$current"
