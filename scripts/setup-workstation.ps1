@@ -129,10 +129,7 @@ foreach ($tool in $tools | Where-Object { $_.Roles -contains $Role }) {
     elseif ($current -lt $min) {
         # Une mise à jour qui n'a rien changé : la commande trouvée vient d'ailleurs (pnpm par son
         # installeur autonome, par exemple) et passe avant celle de winget dans le PATH.
-        $exit = $script:wingetExit[$tool.Name]
-        $hint = if ($null -eq $exit) { 'relancer avec -Upgrade' }
-                elseif ($exit -ne 0) { "winget a échoué (code $exit) : voir sa sortie ci-dessus, puis relancer avec -Upgrade" }
-                else { "winget a réussi, mais la commande trouvée ($((Get-Command $tool.Cmd).Source)) passe avant la sienne : la désinstaller, puis relancer avec -Upgrade" }
+        $hint = Get-UpgradeHint -WingetExit $script:wingetExit[$tool.Name] -CommandPath (Get-Command $tool.Cmd).Source
         Add-Result $tool.Name 'WARN' "$current < $min ($hint)"
     }
     else {
