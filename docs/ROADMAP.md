@@ -222,8 +222,8 @@ Release **v0.3.0**.
 
 **Livrables**
 - `template-react` et le module `react` du harness.
-- Le monorepo `libs`, avec `@marblestudio/ui` : les thèmes `tech`, `app` et `spare`, les composants communs, le bouton de signalement (désactivé tant que `feedback` n'existe pas).
-- Le *playground* de thèmes, lancé en local (il passera sur GitHub Pages en phase 10).
+- Le monorepo `libs`, avec `@marblestudio/ui` : les composants communs, le bouton de signalement (désactivé tant que `feedback` n'existe pas), et les thèmes `tech`, `app` et `spare`, trois designs radicalement différents, chacun avec ses palettes (cadrage §11).
+- Le *playground* de thèmes, lancé en local (il passera sur GitHub Pages en phase 10). Chaque design y est relu avec le skill `impeccable` avant sa PR.
 - `new-project.ps1`, dans sa version sans étape d'infra, avec `codegraph init`.
 - `launch.ps1`, à la racine et dans le projet.
 - `setup-workstation.ps1` : Node 24 au moins (la LTS de winget) et pnpm 10 au moins, installé par winget : Node 25 et suivants ne livrent plus corepack. Chaque projet fixe sa version de pnpm par `packageManager`.
@@ -232,7 +232,7 @@ Release **v0.3.0**.
 **Tests et critère de sortie**
 - Un projet « React seul » est généré, lancé et passe le doctor. **Biome tourne avec la config du module `react`** et la valide sur du vrai code.
 - Une feature y est développée selon le circuit de la phase 4.
-- On change de thème dans le *playground*, et la variante exportée s'applique au projet.
+- On change de thème, de palette et de mode dans le *playground*. Le projet généré prend le thème et la palette choisis.
 
 ---
 

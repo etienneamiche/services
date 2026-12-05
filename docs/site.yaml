@@ -10,7 +10,7 @@ deliverables:
   items:
     - { label: "template-react", done: false }
     - { label: "Module react du harness, validé sur template-react", done: false }
-    - { label: "Monorepo libs et @marblestudio/ui (thèmes tech, app, spare)", done: false }
+    - { label: "Monorepo libs et @marblestudio/ui (designs tech, app, spare et leurs palettes)", done: false }
     - { label: "Playground de thèmes, en local", done: false }
     - { label: "new-project.ps1, sans étape d'infra, avec codegraph init", path: scripts/new-project.ps1 }
     - { label: "launch.ps1, à la racine et dans le projet", path: scripts/launch.ps1 }
