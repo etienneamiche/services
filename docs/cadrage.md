@@ -112,7 +112,7 @@ L'auth et la base sont des **options**, pas des archis à part. Le jeu multijoue
 
 Copier ne compose pas plusieurs templates de lui-même. C'est `new-project.ps1` qui assemble un projet.
 
-- **L'archi se décrit une seule fois**, dans le bloc `archi` de `repos.yaml` : `frontend` (`react` · `none`), `backend` (`dotnet` · `python` · `none`), `postgres`, `auth`. Tout le reste en est déduit.
+- **L'archi se décrit une seule fois**, dans le bloc `archi` de `repos.yaml` : `frontend` (`react` · `none`), `backend` (`dotnet` · `python` · `none`), `postgres`, `auth`. Tout le reste en est déduit. Le thème d'une app avec un front se choisit à côté, par `theme:` (§11).
 - **`new-project.ps1` porte la liste des archis acceptées** (le tableau ci-dessus). Il refuse une combinaison absente de la liste, puis lance un `copier copy` pour le harness et un par template, dans son dossier (`frontend/`, `backend/`). Il passe les réponses déduites par `--data`, donc on ne répond jamais deux fois à la même question.
 - **Le harness ne connaît que ses `modules`.** `new-project.ps1` les déduit de `archi` (`frontend: react` → `react`, `backend: dotnet` → `dotnet`…). Le harness ne lit pas `archi`.
 - **Les briques se parlent par des questions cachées** (`when: false`) de chaque template : `has_frontend`, `has_backend`, `api` (`openapi` · `none`), `auth`, les ports. Par exemple, front + back donne `api: openapi` et un client généré côté React, et front seul donne `api: none`.
@@ -340,7 +340,7 @@ Le projet est **défini avant d'être créé**. Les brouillons vivent dans `serv
 | Étape | Qui | Résultat |
 |---|---|---|
 | 1. Description approfondie | `architect` (opus), en dialogue avec toi | Objectif, utilisateurs, périmètre, ce qui est hors périmètre, données, volumétrie, contraintes → `SPEC.md` |
-| 2. Choix de l'architecture | `architect`, à partir du catalogue | **2 ou 3 propositions** (templates, options, libs), avec leurs compromis et une recommandation → `ARCHITECTURE.md`. Si aucun template ne couvre le besoin : **`/evolve`** (§16) avant d'aller plus loin |
+| 2. Choix de l'architecture | `architect`, à partir du catalogue | **2 ou 3 propositions** (templates, options, libs, thème), avec leurs compromis et une recommandation → `ARCHITECTURE.md`. Si aucun template ne couvre le besoin : **`/evolve`** (§16) avant d'aller plus loin |
 | 3. Roadmap | `architect`, puis ta validation | `ROADMAP.md` découpé en versions (v0, v1…), chacune en features de la taille d'une PR |
 | 4. Définition de l'infra | `architect`, à partir du catalogue, puis ta validation | **Propositions** : cluster (selon `rules.md`), exposition, mode d'auth, base, stockage, sauvegardes, *requests*/*limits*, secrets nécessaires, **impact sur le budget RAM** du cluster → `docs/INFRA.md` |
 | 5. Socle | `new-project.ps1` | Dépôt GitHub, branches `main`/`develop`, templates selon l'archi retenue, `codegraph init`, labels, ajout au Project, entrée dans `repos.yaml`, brouillons déplacés dans `docs/` |
@@ -422,11 +422,11 @@ middleware .NET / Python    ──POST──▶    · limite le débit          
 | Thème | Pour | Design |
 |---|---|---|
 | `tech` | Outils techniques, admin, dashboards, `services-map` | Brutalisme analogique : angles coupés à 45°, aucun arrondi ni ombre, libellés en mono et en majuscules, grille en fond |
-| `app` | Applications classiques | Doux et éditorial : grands arrondis, boutons en pilule, grands titres serrés, panneaux imbriqués, tons neutres |
-| `spare` | Réserve, pour un 3ᵉ usage à venir | Classique : proche du style par défaut de shadcn/ui |
+| `app` | Applications classiques | Doux et éditorial : grands arrondis, boutons en pilule, grands titres serrés, panneaux imbriqués, sections sombres et claires alternées |
+| `spare` | Réserve, pour un 3ᵉ usage à venir | Classique et sobre : arrondis modérés, ombres légères, typographie standard, proche du style par défaut de shadcn/ui |
 | (par jeu) | Chaque jeu a son thème, dans son dépôt | Celui du jeu |
 
-**Un thème est un design complet**, pas une palette : forme (angles, bordures, ombres), typographie, densité, fond. Les trois thèmes sont radicalement différents les uns des autres. Chacun a **plusieurs palettes**, en clair et en sombre.
+**Un thème est un design complet**, pas une palette : forme (angles, bordures, ombres), typographie, densité, fond. `tech` et `app` sont radicalement différents l'un de l'autre ; `spare` reste classique. Chacun a **plusieurs palettes**, en clair et en sombre.
 
 - **Les composants restent ceux de shadcn/ui**, presque tels quels, dans le paquet npm `@marblestudio/ui`. On peut donc continuer à en prendre dans les dépôts et les registres de shadcn.
 - **Le design d'un thème est une feuille CSS** qui habille ces composants par les attributs `data-slot` que shadcn leur donne. Ajouter un thème, c'est ajouter une feuille, sans toucher aux composants.
@@ -435,7 +435,7 @@ middleware .NET / Python    ──POST──▶    · limite le débit          
 - Les composants qui manquent à shadcn (jauges, valeurs chiffrées, contrôles propres à un design) s'ajoutent au paquet, et chaque thème les habille.
 - Les polices sont livrées avec le paquet, jamais chargées depuis un service tiers.
 
-**Le thème d'une app est fixé à sa création** (`theme:` dans `repos.yaml`) : elle n'importe que lui, et Renovate le tient à jour. **La palette et le mode se changent dans l'app**, par un sélecteur que fournit `@marblestudio/ui`. Le choix est gardé dans le navigateur, et l'app démarre sur la palette par défaut de son thème.
+**Le thème d'une app est fixé à sa création** (`theme:` dans `repos.yaml`) : elle n'importe que lui, et Renovate le tient à jour. **La palette et le mode se changent dans l'app**, par un sélecteur que fournit `@marblestudio/ui` et que `template-react` place dans l'en-tête de l'app. Le choix est gardé dans le navigateur. À la première visite, l'app prend la palette par défaut de son thème et le mode du système (`prefers-color-scheme`).
 
 **Le *playground*** (`libs/node/playground`, une app Vite) affiche **tous les composants** dans tous leurs états, et passe **d'un thème, d'une palette ou d'un mode à l'autre** en direct. Il n'édite pas les thèmes : un design se modifie dans `libs`, par une PR. Avant cette PR, le design est relu dans le *playground* avec le skill `impeccable` (critique et audit de l'interface).
 
