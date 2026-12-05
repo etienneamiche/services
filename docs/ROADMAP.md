@@ -56,7 +56,7 @@
   7. pour l'accès aux secrets : clé age du poste, puis `add-workstation-key.ps1`, lancé **depuis un poste qui a déjà accès** ;
   8. vérification finale.
 - **`scripts/setup-workstation.ps1`**, **idempotent** (on peut le relancer sans risque), avec deux profils :
-  - `-Role dev` : outils de développement (`gh`, `uv`, `copier`, `gitleaks`, `codegraph`, `node`, `dotnet`, `docker`, `git-cliff`, Claude Code), **sans accès à l'infra** ;
+  - `-Role dev` : outils de développement (`gh`, `uv`, `copier`, `gitleaks`, `codegraph`, `node`, `pnpm`, `dotnet`, `docker`, `git-cliff`, Claude Code), **sans accès à l'infra** ;
   - `-Role admin` : `dev` + `sops`, `age`, `kubectl`, `tofu`, Ansible (dans WSL Ubuntu, installé par `uv` sans `sudo`), génération de la clé age du poste.
 - `services` initialisé en dépôt Git, avec le `.gitignore` en liste blanche.
 - `repos.yaml` : `services` et `homelab` actifs, les autres dépôts en `planned`.
@@ -226,7 +226,7 @@ Release **v0.3.0**.
 - Le *playground* de thèmes, lancé en local (il passera sur GitHub Pages en phase 10).
 - `new-project.ps1`, dans sa version sans étape d'infra, avec `codegraph init`.
 - `launch.ps1`, à la racine et dans le projet.
-- `setup-workstation.ps1` : pnpm à jour (installé via corepack), Node 24 LTS.
+- `setup-workstation.ps1` : Node 24 au moins (la LTS de winget) et pnpm 10 au moins, installé par winget : Node 25 et suivants ne livrent plus corepack. Chaque projet fixe sa version de pnpm par `packageManager`.
 - Options de `template-react` : `api` (`openapi` · `none`), `auth` (`none` · `forward-auth` · `oidc`), `google`, `realtime`.
 
 **Tests et critère de sortie**

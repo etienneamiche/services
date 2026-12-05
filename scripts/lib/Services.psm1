@@ -47,4 +47,17 @@ function Get-ToolVersion {
     [version] '0.0'
 }
 
-Export-ModuleMember -Function Get-ServicesRoot, Read-ReposConfig, Update-SessionPath, Get-ToolVersion
+function Get-UpgradeHint {
+    # Conseil affiché quand un outil reste sous sa version minimale. $WingetExit est le code de sortie
+    # du dernier winget lancé pour l'outil, $null si winget n'a pas été lancé.
+    param([Nullable[int]] $WingetExit, [string] $CommandPath)
+    # 0x8A15002B (APPINSTALLER_CLI_ERROR_UPDATE_NOT_APPLICABLE) : winget a déjà la dernière version.
+    $upToDate = -1978335189
+    if ($null -eq $WingetExit) { return 'relancer avec -Upgrade' }
+    if ($WingetExit -ne 0 -and $WingetExit -ne $upToDate) {
+        return "winget a échoué (code $WingetExit) : voir sa sortie ci-dessus, puis relancer avec -Upgrade"
+    }
+    "winget a la dernière version, mais la commande trouvée ($CommandPath) passe avant la sienne : la désinstaller, puis relancer avec -Upgrade"
+}
+
+Export-ModuleMember -Function Get-ServicesRoot, Read-ReposConfig, Update-SessionPath, Get-ToolVersion, Get-UpgradeHint

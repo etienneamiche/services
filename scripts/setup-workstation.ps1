@@ -41,7 +41,9 @@ $tools = @(
     @{ Name = 'gh';        Cmd = 'gh';        Min = '2.60';  Roles = 'dev', 'admin'; Source = 'winget:GitHub.cli' }
     @{ Name = 'uv';        Cmd = 'uv';        Min = '0.5';   Roles = 'dev', 'admin'; Source = 'winget:astral-sh.uv' }
     @{ Name = 'copier';    Cmd = 'copier';    Min = '9.4';   Roles = 'dev', 'admin'; Source = 'uvtool:copier' }
-    @{ Name = 'node';      Cmd = 'node';      Min = '22.0';  Roles = 'dev', 'admin'; Source = 'winget:OpenJS.NodeJS.LTS' }
+    @{ Name = 'node';      Cmd = 'node';      Min = '24.0';  Roles = 'dev', 'admin'; Source = 'winget:OpenJS.NodeJS.LTS' }
+    # pnpm par winget : Node 25 et suivants ne livrent plus corepack. Chaque projet fixe sa version par `packageManager`.
+    @{ Name = 'pnpm';      Cmd = 'pnpm';      Min = '10.0';  Roles = 'dev', 'admin'; Source = 'winget:pnpm.pnpm' }
     @{ Name = 'dotnet';    Cmd = 'dotnet';    Min = '10.0';  Roles = 'dev', 'admin'; Source = 'winget:Microsoft.DotNet.SDK.10' }
     @{ Name = 'docker';    Cmd = 'docker';    Min = '27.0';  Roles = 'dev', 'admin'; Source = 'winget:Docker.DockerDesktop' }
     @{ Name = 'gitleaks';  Cmd = 'gitleaks';  Min = '8.18';  Roles = 'dev', 'admin'; Source = 'winget:Gitleaks.Gitleaks'; Args = @('version') }
@@ -79,13 +81,21 @@ function Get-Version($tool, [string[]] $VersionArgs) {
     finally { foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) } }
 }
 
+# Code de sortie du dernier winget lancé pour chaque outil : le bilan distingue un échec de winget
+# d'une installation réussie mais masquée par une autre copie de l'outil.
+$script:wingetExit = @{}
+
 function Install-Tool($tool) {
     $kind, $target = $tool.Source -split ':', 2
     switch ($kind) {
         'winget' {
-            $verb = if (Get-Command $tool.Cmd -ErrorAction SilentlyContinue) { 'upgrade' } else { 'install' }
-            if ($PSCmdlet.ShouldProcess($target, "winget $verb")) {
+            # Mise à jour seulement si winget connaît l'outil sous cet identifiant : un Node posé par
+            # OpenJS.NodeJS.22, par exemple, ne se met pas à jour par OpenJS.NodeJS.LTS, il s'installe par-dessus.
+            if ($PSCmdlet.ShouldProcess($target, 'winget install ou upgrade')) {
+                winget list --id $target --exact --disable-interactivity *> $null
+                $verb = if ($LASTEXITCODE -eq 0) { 'upgrade' } else { 'install' }
                 winget $verb --id $target --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Host
+                $script:wingetExit[$tool.Name] = $LASTEXITCODE
                 Update-SessionPath
             }
         }
@@ -117,7 +127,10 @@ foreach ($tool in $tools | Where-Object { $_.Roles -contains $Role }) {
         Add-Result $tool.Name 'FAIL' "absent → $hint"
     }
     elseif ($current -lt $min) {
-        Add-Result $tool.Name 'WARN' "$current < $min (relancer avec -Upgrade)"
+        # Une mise à jour qui n'a rien changé : la commande trouvée vient d'ailleurs (pnpm par son
+        # installeur autonome, par exemple) et passe avant celle de winget dans le PATH.
+        $hint = Get-UpgradeHint -WingetExit $script:wingetExit[$tool.Name] -CommandPath (Get-Command $tool.Cmd).Source
+        Add-Result $tool.Name 'WARN' "$current < $min ($hint)"
     }
     else {
         Add-Result $tool.Name 'OK' "$current"
