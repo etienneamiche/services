@@ -426,12 +426,17 @@ middleware .NET / Python    ──POST──▶    · limite le débit          
 | `spare` | Réserve, pour un 3ᵉ usage à venir |
 | (par jeu) | Chaque jeu a son thème, dans son dépôt |
 
-Les thèmes reposent sur Tailwind v4 et les variables CSS shadcn, avec des couleurs en oklch. Ils sont livrés dans le paquet npm `@marblestudio/ui`, avec les composants communs. Chaque app en importe un seul, et Renovate les tient à jour.
+**Un thème est un design complet**, pas une palette : forme (angles, bordures, ombres), typographie, densité, fond. Les trois thèmes sont radicalement différents les uns des autres. Chacun a **plusieurs palettes**, en clair et en sombre.
 
-**Le *playground*** (`libs/node/playground`, une app Vite) :
-- affiche **tous les composants** (shadcn et ceux de `@marblestudio/ui`) dans tous leurs états ;
-- permet de **basculer d'un thème à l'autre** en direct, et d'éditer les variables d'un thème pour en essayer une variante ;
-- **exporte** la variante modifiée. Le skill `/theme` en fait une PR sur `libs`, et une nouvelle version de `@marblestudio/ui` est publiée.
+- **Les composants restent ceux de shadcn/ui**, presque tels quels, dans le paquet npm `@marblestudio/ui`. On peut donc continuer à en prendre dans ses dépôts et ses registres.
+- **Le design d'un thème est une feuille CSS** qui habille ces composants par les attributs `data-slot` que shadcn leur donne. Ajouter un thème, c'est ajouter une feuille, sans toucher aux composants.
+- **Ses palettes sont des jeux de variables**, choisis par l'attribut `data-palette`. Le mode sombre passe par la classe `dark`. Chaque paire texte/fond garde un contraste d'au moins 4,5:1, vérifié par un test.
+- Les composants qui manquent à shadcn (jauges, valeurs chiffrées, contrôles propres à un design) s'ajoutent au paquet, et chaque thème les habille.
+- Les polices sont livrées avec le paquet, jamais chargées depuis un service tiers.
+
+Chaque app importe un seul thème, et Renovate le tient à jour.
+
+**Le *playground*** (`libs/node/playground`, une app Vite) affiche **tous les composants** dans tous leurs états, et passe **d'un thème, d'une palette ou d'un mode à l'autre** en direct. Il n'édite pas les thèmes : un design se modifie dans `libs`, par une PR. Avant cette PR, le design est relu dans le *playground* avec le skill `impeccable` (critique et audit de l'interface).
 
 C'est une **page maison**, pas Storybook. Elle est hébergée sur **GitHub Pages**, puisque `libs` est public. Elle fonctionne donc avant que le cluster existe.
 
