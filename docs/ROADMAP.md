@@ -222,7 +222,7 @@ Release **v0.3.0**.
 
 **Livrables**
 - `template-react` et le module `react` du harness.
-- Le monorepo `libs`, avec `@marblestudio/ui` : les composants communs, le bouton de signalement (désactivé tant que `feedback` n'existe pas), et les thèmes `tech`, `app` et `spare`, trois designs radicalement différents, chacun avec ses palettes (cadrage §11).
+- Le monorepo `libs`, avec `@marblestudio/ui` : les composants communs, le bouton de signalement (désactivé tant que `feedback` n'existe pas), et les thèmes `tech`, `app` et `spare`, trois designs, chacun avec ses palettes : `tech` et `app` radicalement différents, `spare` classique (cadrage §11).
 - Le *playground* de thèmes, lancé en local (il passera sur GitHub Pages en phase 10). Chaque design y est relu avec le skill `impeccable` avant sa PR.
 - `new-project.ps1`, dans sa version sans étape d'infra, avec `codegraph init`.
 - `launch.ps1`, à la racine et dans le projet.

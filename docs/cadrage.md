@@ -422,7 +422,7 @@ middleware .NET / Python    ──POST──▶    · limite le débit          
 | Thème | Pour | Design |
 |---|---|---|
 | `tech` | Outils techniques, admin, dashboards, `services-map` | Brutalisme analogique : angles coupés à 45°, aucun arrondi ni ombre, libellés en mono et en majuscules, grille en fond |
-| `app` | Applications classiques | Doux et éditorial : grands arrondis, boutons en pilule, grands titres serrés, panneaux imbriqués, sections sombres et claires alternées |
+| `app` | Applications classiques | Doux et éditorial : grands arrondis, boutons en pilule, grands titres serrés, panneaux imbriqués, sections contrastées alternées (leurs couleurs viennent de la palette, en clair comme en sombre) |
 | `spare` | Réserve, pour un 3ᵉ usage à venir | Classique et sobre : arrondis modérés, ombres légères, typographie standard, proche du style par défaut de shadcn/ui |
 | (par jeu) | Chaque jeu a son thème, dans son dépôt | Celui du jeu |
 
