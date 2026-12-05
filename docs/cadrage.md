@@ -419,22 +419,23 @@ middleware .NET / Python    ──POST──▶    · limite le débit          
 
 ## 11. Thèmes et *playground*
 
-| Thème | Pour |
-|---|---|
-| `tech` | Outils techniques, admin, dashboards, `services-map` |
-| `app` | Applications classiques |
-| `spare` | Réserve, pour un 3ᵉ usage à venir |
-| (par jeu) | Chaque jeu a son thème, dans son dépôt |
+| Thème | Pour | Design |
+|---|---|---|
+| `tech` | Outils techniques, admin, dashboards, `services-map` | Brutalisme analogique : angles coupés à 45°, aucun arrondi ni ombre, libellés en mono et en majuscules, grille en fond |
+| `app` | Applications classiques | Doux et éditorial : grands arrondis, boutons en pilule, grands titres serrés, panneaux imbriqués, tons neutres |
+| `spare` | Réserve, pour un 3ᵉ usage à venir | Classique : proche du style par défaut de shadcn/ui |
+| (par jeu) | Chaque jeu a son thème, dans son dépôt | Celui du jeu |
 
 **Un thème est un design complet**, pas une palette : forme (angles, bordures, ombres), typographie, densité, fond. Les trois thèmes sont radicalement différents les uns des autres. Chacun a **plusieurs palettes**, en clair et en sombre.
 
-- **Les composants restent ceux de shadcn/ui**, presque tels quels, dans le paquet npm `@marblestudio/ui`. On peut donc continuer à en prendre dans ses dépôts et ses registres.
+- **Les composants restent ceux de shadcn/ui**, presque tels quels, dans le paquet npm `@marblestudio/ui`. On peut donc continuer à en prendre dans les dépôts et les registres de shadcn.
 - **Le design d'un thème est une feuille CSS** qui habille ces composants par les attributs `data-slot` que shadcn leur donne. Ajouter un thème, c'est ajouter une feuille, sans toucher aux composants.
-- **Ses palettes sont des jeux de variables**, choisis par l'attribut `data-palette`. Le mode sombre passe par la classe `dark`. Chaque paire texte/fond garde un contraste d'au moins 4,5:1, vérifié par un test.
+- **Le socle est Tailwind v4**, avec les variables CSS de shadcn et des couleurs en oklch.
+- **Les palettes d'un thème sont des jeux de variables**, choisis par l'attribut `data-palette`. Le mode sombre passe par la classe `dark`. Chaque paire texte/fond garde un contraste d'au moins 4,5:1, vérifié par un test.
 - Les composants qui manquent à shadcn (jauges, valeurs chiffrées, contrôles propres à un design) s'ajoutent au paquet, et chaque thème les habille.
 - Les polices sont livrées avec le paquet, jamais chargées depuis un service tiers.
 
-Chaque app importe un seul thème, et Renovate le tient à jour.
+**Le thème d'une app est fixé à sa création** (`theme:` dans `repos.yaml`) : elle n'importe que lui, et Renovate le tient à jour. **La palette et le mode se changent dans l'app**, par un sélecteur que fournit `@marblestudio/ui`. Le choix est gardé dans le navigateur, et l'app démarre sur la palette par défaut de son thème.
 
 **Le *playground*** (`libs/node/playground`, une app Vite) affiche **tous les composants** dans tous leurs états, et passe **d'un thème, d'une palette ou d'un mode à l'autre** en direct. Il n'édite pas les thèmes : un design se modifie dans `libs`, par une PR. Avant cette PR, le design est relu dans le *playground* avec le skill `impeccable` (critique et audit de l'interface).
 

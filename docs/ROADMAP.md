@@ -232,7 +232,7 @@ Release **v0.3.0**.
 **Tests et critère de sortie**
 - Un projet « React seul » est généré, lancé et passe le doctor. **Biome tourne avec la config du module `react`** et la valide sur du vrai code.
 - Une feature y est développée selon le circuit de la phase 4.
-- On change de thème, de palette et de mode dans le *playground*. Le projet généré prend le thème et la palette choisis.
+- On change de thème, de palette et de mode dans le *playground*. Le projet généré prend le thème choisi à sa création, et son sélecteur change la palette et le mode.
 
 ---
 
