@@ -246,8 +246,8 @@ Release **v0.3.0**.
   - `/review` n'a pas tourné pendant la feature de `demo-stack` : `/feature` devait le lancer avant de rendre la main, et la session qui l'a menée n'est plus là pour dire pourquoi ;
   - le projet généré n'a ni `scripts/test.ps1` ni `scripts/lint.ps1`, que les conventions annoncent : `/ship` a donné les commandes `pnpm` à la place. Ces fichiers communs arrivent avec ceux de la phase 6 ;
   - le premier commit de `/ship` a été refusé par `git-guard` : `git-ops` avait créé le fichier du message dans la même commande que le commit, et le hook, qui lit ce fichier avant l'exécution, l'a trouvé vide. Le commit est passé en deux appels ;
-  - le sélecteur de palette et de mode est reporté ([#34](https://github.com/etienneamiche/services/issues/34)).
-  - des options de `template-react`, seules `api: none` et `auth: none` existent : `api: openapi`, `auth` (`forward-auth`, `oidc`) et `google` passent en phase 6, avec le premier backend ; `realtime` (SignalR) passe en phase 7, avec le serveur du jeu multijoueur.
+  - le sélecteur de palette et de mode est reporté ([#34](https://github.com/etienneamiche/services/issues/34)) ;
+  - `template-react` n'a que `api: none` et `auth: none` : `api: openapi`, `auth` (`forward-auth`, `oidc`) et `google` passent en phase 6, avec le premier backend ; `realtime` (SignalR) passe en phase 7, avec le serveur du jeu multijoueur.
 - **Leçons** :
   - Claude Code a désormais un `/ship` intégré, qui masque celui du harness. `"skillOverrides": { "ship-local": "off" }` dans `~/.claude/settings.json` le désactive, sans toucher à `/steward` ; un nouveau poste doit le recevoir ;
   - Biome 2.6 formate aussi le YAML, et Copier écrit entre guillemets simples un `_commit` fait de chiffres : le fichier de réponses de Copier est exclu du format ([template-react#4](https://github.com/etienneamiche/template-react/pull/4)) ;
@@ -268,7 +268,8 @@ Release **v0.3.0**.
 - **Une CI minimale des apps**, avancée de la phase 10. Comme tout fichier commun à la racine d'une app, son workflow vient du harness (cadrage §3). À chaque tag, il construit les images de l'app (front, back, migration) et les pousse, privées, sur GHCR. Il installe les paquets de `libs` depuis npm et nuget.org, sans jeton, et pousse avec le `GITHUB_TOKEN` du workflow (`permissions` : `contents: read` et `packages: write`). Ni tests, ni GitVersion, ni PR dans `homelab` : ils restent en phase 10.
 
 **Tests et critère de sortie.**
-- Les combinaisons « .NET seul », « .NET + React + BDD », « … + auth » et « Python + React (jobs) » sont générées, lancées et passent le doctor.
+- Les combinaisons « .NET seul », « .NET + React + BDD », « … + auth » et « Python + React (jobs) » sont générées, lancées et passent le doctor. Les fronts avec backend sont générés avec `api: openapi`, et leur client, généré depuis la spécification OpenAPI du back, appelle l'API en local.
+- `google` est généré et compile avec `auth: oidc` ; la connexion Google réelle s'éprouve avec Authentik, en phase 11.
 - **`analyzers.globalconfig` tourne sur du vrai code.**
 - **Aucun fichier de secret en clair** n'apparaît sur le disque pendant leur exécution.
 - Un agent crée un secret par `secret-new.ps1` sans que sa valeur apparaisse dans la conversation.
@@ -285,7 +286,8 @@ Release **v0.3.0**.
 - joueurs invités, et connexion Authentik en option ;
 - sauvegardes de partie versionnées (option `postgres`) ;
 - client React avec rendu DOM + CSS, et contrats générés depuis le C#.
-- l'option `realtime` (`signalr`) de `template-react` : client SignalR typé, pour les apps comme pour le jeu.
+
+Dans `template-react` : l'option `realtime` (`signalr`), un client SignalR typé, pour les apps comme pour le jeu.
 
 **Critère de sortie.**
 - Deux navigateurs jouent ensemble en local.
