@@ -363,6 +363,7 @@ Dans `template-react` : l'option `realtime` (`signalr`), un client SignalR typé
 **Critère de sortie**
 - Un projet démarré par `/start-project` tourne sur le cluster.
 - Un signalement envoyé depuis cette app crée une issue expurgée sur son dépôt.
+- Une app générée avec `auth: oidc` et `google` connecte un utilisateur par Google, via Authentik sur le cluster.
 
 ---
 
