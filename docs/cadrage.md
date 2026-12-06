@@ -113,7 +113,7 @@ L'auth et la base sont des **options**, pas des archis à part. Le jeu multijoue
 Copier ne compose pas plusieurs templates de lui-même. C'est `new-project.ps1` qui assemble un projet.
 
 - **L'archi se décrit une seule fois**, dans le bloc `archi` de `repos.yaml` : `frontend` (`react` · `none`), `backend` (`dotnet` · `python` · `none`), `postgres`, `auth`. Tout le reste en est déduit. Le thème d'une app avec un front se choisit à côté, par `theme:` (§11).
-- **`new-project.ps1` porte la liste des archis acceptées** (le tableau ci-dessus). Il refuse une combinaison absente de la liste, puis lance un `copier copy` pour le harness et un par template, dans son dossier (`frontend/`, `backend/`). Il passe les réponses déduites par `--data`, donc on ne répond jamais deux fois à la même question.
+- **`new-project.ps1` porte la liste des archis acceptées** (le tableau ci-dessus), rangée dans le module commun `scripts/lib/Services.psm1` pour ses tests. Il refuse une combinaison absente de la liste, puis lance un `copier copy` pour le harness et un par template, dans son dossier (`frontend/`, `backend/`). Il passe les réponses déduites par `--data`, donc on ne répond jamais deux fois à la même question.
 - **Le harness ne connaît que ses `modules`.** `new-project.ps1` les déduit de `archi` (`frontend: react` → `react`, `backend: dotnet` → `dotnet`…). Le harness ne lit pas `archi`.
 - **Les briques se parlent par des questions cachées** (`when: false`) de chaque template : `has_frontend`, `has_backend`, `api` (`openapi` · `none`), `auth`, les ports. Par exemple, front + back donne `api: openapi` et un client généré côté React, et front seul donne `api: none`.
 - **Chaque fichier a un seul propriétaire.** Un template n'écrit que dans son dossier. Les fichiers communs à la racine (`scripts/launch.ps1`, `scripts/test.ps1`, CI, `.gitignore`) viennent du harness, qui les construit à partir des `module.json` des modules présents. Postgres est une option de `template-dotnet` : son `docker-compose` vit dans `backend/`, et le module `dotnet` le démarre au lancement.
@@ -474,7 +474,7 @@ Objectif : mettre aux normes un site développé à côté, **sans tout refaire*
 | `add-workstation-key.ps1` | Ajoute la clé publique d'un poste dans `homelab/.sops.yaml`, puis lance `sops updatekeys`. Il y a ainsi plusieurs clés, une par poste |
 | `pull-all.ps1` | Clone les dépôts manquants et fait un `pull --ff-only` partout. Signale les dépôts modifiés ou en avance |
 | `github-setup.ps1` | Idempotent. Pose les labels communs sur chaque dépôt actif et le ruleset de `main` sur `harness`, les templates et `libs`, et crée le GitHub Project unique avec ses colonnes (§7) |
-| `new-project.ps1` | Étape 1 de `/start-project`. Lance aussi **`codegraph init`** |
+| `new-project.ps1` | Étape 5 de `/start-project` (le socle, §9). Refuse une archi absente de la liste (§3). Lance aussi **`codegraph init`** |
 | `launch.ps1 <app>` | Délègue au `scripts/launch.ps1` de l'app : Postgres (Docker), `dotnet watch`, `uv run`, `vite`. Auth désactivée en local tant qu'Authentik n'existe pas |
 | `harness-doctor.ps1` | Diagnostic complet du poste, de la racine et de chaque dépôt, avec autotests des hooks (§18) |
 | `build-catalog.ps1` | Régénère le catalogue de l'architecte (§5) |

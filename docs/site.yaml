@@ -8,13 +8,13 @@
 deliverables:
   phase: 5
   items:
-    - { label: "template-react", done: false }
-    - { label: "Module react du harness, validé sur template-react", done: false }
-    - { label: "Monorepo libs et @marblestudio/ui (designs tech, app, spare et leurs palettes)", done: false }
-    - { label: "Playground de thèmes, en local", done: false }
+    - { label: "template-react", done: true }
+    - { label: "Module react du harness, validé sur template-react", done: true }
+    - { label: "Monorepo libs et @marblestudio/ui (designs tech, app, spare et leurs palettes)", done: true }
+    - { label: "Playground de thèmes, en local", done: true }
     - { label: "new-project.ps1, sans étape d'infra, avec codegraph init", path: scripts/new-project.ps1 }
     - { label: "launch.ps1, à la racine et dans le projet", path: scripts/launch.ps1 }
-    - { label: "setup-workstation.ps1 : Node 24+ et pnpm 10+ par winget", done: false }
+    - { label: "setup-workstation.ps1 : Node 24+ et pnpm 10+ par winget", done: true }
     - { label: "Options de template-react : api, auth, google, realtime", done: false }
 
 # Du travail à la production. Une étape est faite quand sa phase est terminée (✅ dans la roadmap),
@@ -44,6 +44,8 @@ commands:
       - { cmd: "./scripts/pull-all.ps1", what: "Clone les dépôts actifs de repos.yaml, met à jour les autres, puis régénère cette page" }
       - { cmd: "./scripts/build-site.ps1", what: "Régénère cette page seule (-Offline : sans gh)" }
       - { cmd: "./scripts/harness-doctor.ps1", what: "Doctor du harness sur tous les dépôts actifs (-Fix, -Deep, -Offline)" }
+      - { cmd: "./scripts/new-project.ps1 -Name <app>", what: "Crée un projet « React seul » : harness et template-react, dépôt GitHub privé, repos.yaml, codegraph (-Theme tech | app | spare ; -Local : sans GitHub ; -WhatIf)" }
+      - { cmd: "./scripts/launch.ps1 <app>", what: "Lance l'app en local par son scripts/launch.ps1 (-DryRun : affiche les commandes)" }
       - { cmd: "./scripts/github-setup.ps1", what: "Labels communs, ruleset de main et Project « services » sur GitHub" }
       - { cmd: "./scripts/add-workstation-key.ps1 <clé> <nom>", what: "Ajoute (ou retire, -Remove) la clé age d'un poste aux secrets SOPS" }
       - { cmd: "C:\\repo\\services\\scripts\\claude-kimi.ps1", what: "Lance Claude Code sur Kimi (abonnement Kimi Code) quand les crédits Claude sont épuisés, avec le même harness, depuis le dépôt où l'on travaille (-Check : configuration et harness ; -Probe : requête de test)", doc: "STARTUP.md §10" }
