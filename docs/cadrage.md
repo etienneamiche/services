@@ -474,7 +474,7 @@ Objectif : mettre aux normes un site développé à côté, **sans tout refaire*
 | `add-workstation-key.ps1` | Ajoute la clé publique d'un poste dans `homelab/.sops.yaml`, puis lance `sops updatekeys`. Il y a ainsi plusieurs clés, une par poste |
 | `pull-all.ps1` | Clone les dépôts manquants et fait un `pull --ff-only` partout. Signale les dépôts modifiés ou en avance |
 | `github-setup.ps1` | Idempotent. Pose les labels communs sur chaque dépôt actif et le ruleset de `main` sur `harness`, les templates et `libs`, et crée le GitHub Project unique avec ses colonnes (§7) |
-| `new-project.ps1` | Étape 1 de `/start-project`. Lance aussi **`codegraph init`** |
+| `new-project.ps1` | Étape 5 de `/start-project` (le socle, §9). Refuse une archi absente de la liste (§3). Lance aussi **`codegraph init`** |
 | `launch.ps1 <app>` | Délègue au `scripts/launch.ps1` de l'app : Postgres (Docker), `dotnet watch`, `uv run`, `vite`. Auth désactivée en local tant qu'Authentik n'existe pas |
 | `harness-doctor.ps1` | Diagnostic complet du poste, de la racine et de chaque dépôt, avec autotests des hooks (§18) |
 | `build-catalog.ps1` | Régénère le catalogue de l'architecte (§5) |

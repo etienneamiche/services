@@ -19,3 +19,103 @@ Describe 'Get-UpgradeHint' {
         Get-UpgradeHint -WingetExit -1978335189 -CommandPath 'C:\x\pnpm.exe' | Should -BeLike '*(C:\x\pnpm.exe) passe avant la sienne*'
     }
 }
+
+Describe 'Test-ProjectName' {
+    BeforeAll {
+        $root = Join-Path $TestDrive 'services'
+        New-Item -ItemType Directory -Force (Join-Path $root 'present') | Out-Null
+        $config = @{ repos = @(@{ name = 'libs' }, @{ name = 'harness' }) }
+    }
+
+    It 'accepte un nom libre' {
+        Test-ProjectName -Name 'carnet-2' -Config $config -Root $root | Should -BeNullOrEmpty
+    }
+
+    It 'refuse <Name>' -ForEach @(
+        @{ Name = 'Carnet' }, @{ Name = '2carnet' }, @{ Name = 'car_net' }, @{ Name = '' }, @{ Name = '../x' }
+    ) {
+        Test-ProjectName -Name $Name -Config $config -Root $root | Should -BeLike '*minuscules*'
+    }
+
+    It 'refuse un dossier réservé de la racine' {
+        Test-ProjectName -Name 'drafts' -Config $config -Root $root | Should -BeLike '*réservé*'
+    }
+
+    It 'refuse un nom déjà dans repos.yaml' {
+        Test-ProjectName -Name 'libs' -Config $config -Root $root | Should -BeLike '*repos.yaml*'
+    }
+
+    It 'refuse un dossier qui existe déjà' {
+        Test-ProjectName -Name 'present' -Config $config -Root $root | Should -BeLike '*existe déjà*'
+    }
+}
+
+Describe 'Resolve-ProjectArchi' {
+    It 'accepte « React seul » et en déduit le module react' {
+        $archi = Resolve-ProjectArchi
+        $archi.Name | Should -Be 'React seul'
+        $archi.Modules | Should -Be @('react')
+    }
+
+    It 'refuse <Label>, qui arrive en phase 6' -ForEach @(
+        @{ Label = '.NET + React'; Splat = @{ Backend = 'dotnet' } }
+        @{ Label = 'React + auth'; Splat = @{ Auth = 'oidc' } }
+        @{ Label = 'React + BDD'; Splat = @{ Postgres = $true } }
+        @{ Label = 'sans front'; Splat = @{ Frontend = 'none'; Backend = 'python' } }
+    ) {
+        { Resolve-ProjectArchi @Splat } | Should -Throw '*phase 6*'
+    }
+}
+
+Describe 'Format-RepoEntry' {
+    It 'produit une entrée que repos.yaml relit avec son archi et son thème' {
+        Import-Module powershell-yaml
+        $entry = Format-RepoEntry -Name 'carnet' -Theme 'tech' -Archi (Resolve-ProjectArchi)
+        $repo = ("repos:`n$entry`n" | ConvertFrom-Yaml).repos[0]
+        $repo.name | Should -Be 'carnet'
+        $repo.kind | Should -Be 'app'
+        $repo.visibility | Should -Be 'private'
+        $repo.status | Should -Be 'active'
+        $repo.theme | Should -Be 'tech'
+        $repo.archi.frontend | Should -Be 'react'
+        $repo.archi.backend | Should -Be 'none'
+        $repo.archi.postgres | Should -BeFalse
+        $repo.archi.auth | Should -Be 'none'
+    }
+}
+
+Describe 'Resolve-LaunchScript' {
+    BeforeAll {
+        $root = Join-Path $TestDrive 'services'
+        foreach ($app in 'avec', 'local') {
+            New-Item -ItemType Directory -Force (Join-Path $root $app 'scripts') | Out-Null
+            Set-Content (Join-Path $root $app 'scripts' 'launch.ps1') ''
+        }
+        New-Item -ItemType Directory -Force (Join-Path $root 'sans') | Out-Null
+        $config = @{ repos = @(
+                @{ name = 'avec'; status = 'active'; fullPath = (Join-Path $root 'avec') }
+                @{ name = 'sans'; status = 'active'; fullPath = (Join-Path $root 'sans') }
+                @{ name = 'futur'; status = 'planned'; fullPath = (Join-Path $root 'futur') }
+                @{ name = 'absent'; status = 'active'; fullPath = (Join-Path $root 'absent') }
+            )
+        }
+    }
+
+    It 'trouve le script d''une app de repos.yaml' {
+        Resolve-LaunchScript -App 'avec' -Config $config -Root $root | Should -Be (Join-Path $root 'avec' 'scripts' 'launch.ps1')
+    }
+
+    It 'trouve le script d''un projet -Local, absent de repos.yaml' {
+        Resolve-LaunchScript -App 'local' -Config $config -Root $root | Should -Be (Join-Path $root 'local' 'scripts' 'launch.ps1')
+    }
+
+    It 'refuse <App> : <Why>' -ForEach @(
+        @{ App = 'futur'; Why = 'planned'; Message = '*planned*' }
+        @{ App = 'absent'; Why = 'pas sur le disque'; Message = '*absent*' }
+        @{ App = 'inconnu'; Why = 'ni dans repos.yaml ni sur le disque'; Message = '*absent*' }
+        @{ App = 'sans'; Why = 'pas de scripts/launch.ps1'; Message = '*pas de scripts/launch.ps1*' }
+        @{ App = '..\avec'; Why = 'nom invalide'; Message = '*pas un nom de projet*' }
+    ) {
+        { Resolve-LaunchScript -App $App -Config $config -Root $root } | Should -Throw $Message
+    }
+}
