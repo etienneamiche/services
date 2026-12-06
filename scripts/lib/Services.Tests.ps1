@@ -93,10 +93,11 @@ Describe 'Resolve-LaunchScript' {
         }
         New-Item -ItemType Directory -Force (Join-Path $root 'sans') | Out-Null
         $config = @{ repos = @(
-                @{ name = 'avec'; status = 'active'; fullPath = (Join-Path $root 'avec') }
-                @{ name = 'sans'; status = 'active'; fullPath = (Join-Path $root 'sans') }
-                @{ name = 'futur'; status = 'planned'; fullPath = (Join-Path $root 'futur') }
-                @{ name = 'absent'; status = 'active'; fullPath = (Join-Path $root 'absent') }
+                @{ name = 'avec'; kind = 'app'; status = 'active'; fullPath = (Join-Path $root 'avec') }
+                @{ name = 'sans'; kind = 'app'; status = 'active'; fullPath = (Join-Path $root 'sans') }
+                @{ name = 'futur'; kind = 'app'; status = 'planned'; fullPath = (Join-Path $root 'futur') }
+                @{ name = 'absent'; kind = 'app'; status = 'active'; fullPath = (Join-Path $root 'absent') }
+                @{ name = 'services'; kind = 'root'; status = 'active'; fullPath = (Join-Path $root 'avec') }
             )
         }
     }
@@ -115,6 +116,7 @@ Describe 'Resolve-LaunchScript' {
         @{ App = 'inconnu'; Why = 'ni dans repos.yaml ni sur le disque'; Message = '*absent*' }
         @{ App = 'sans'; Why = 'pas de scripts/launch.ps1'; Message = '*pas de scripts/launch.ps1*' }
         @{ App = '..\avec'; Why = 'nom invalide'; Message = '*pas un nom de projet*' }
+        @{ App = 'services'; Why = 'la racine, qui n''a pas de lanceur d''app'; Message = '*type « root »*' }
     ) {
         { Resolve-LaunchScript -App $App -Config $config -Root $root } | Should -Throw $Message
     }

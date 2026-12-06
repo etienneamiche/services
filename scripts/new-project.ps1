@@ -46,6 +46,12 @@ param(
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'lib' 'Services.psm1') -Force
 
+# -WhatIf ne doit pas s'appliquer au chargement de powershell-yaml : il afficherait ses alias.
+$whatIf = $WhatIfPreference
+$WhatIfPreference = $false
+Import-Module powershell-yaml -ErrorAction SilentlyContinue
+$WhatIfPreference = $whatIf
+
 $root = Get-ServicesRoot
 $config = Read-ReposConfig
 $owner = $config.owner
@@ -76,12 +82,31 @@ if (-not (Test-Path -LiteralPath (Join-Path $ui 'dist') -PathType Container)) {
 
 if (-not $Local) {
     if (-not $owner) { Stop-NewProject 'owner vide dans repos.yaml.' }
-    gh repo view "$owner/$Name" --json name 2>$null | Out-Null
+    gh auth status --hostname github.com *> $null
+    if ($LASTEXITCODE -ne 0) { Stop-NewProject 'La CLI GitHub n''est pas connectée : gh auth login, puis relancer.' }
+    # Seule l'erreur « dépôt introuvable » veut dire « nom libre » : toute autre erreur (réseau, jeton, limite) arrête.
+    $view = gh repo view "$owner/$Name" --json name 2>&1 | Out-String
     if ($LASTEXITCODE -eq 0) { Stop-NewProject "Le dépôt $owner/$Name existe déjà sur GitHub." }
+    if ($view -notmatch 'Could not resolve to a Repository') {
+        Stop-NewProject "Impossible de vérifier que $owner/$Name est libre sur GitHub : $($view.Trim())"
+    }
     $global:LASTEXITCODE = 0
 }
 
 # --- 2 à 5. Création, étape par étape ----------------------------------------------
+$steps = [ordered]@{
+    Init     = 'git init (branche main)'
+    Harness  = 'harness (Copier, dernier tag)'
+    React    = 'template-react dans frontend/ (Copier, dernier tag)'
+    Install  = 'pnpm install (frontend/)'
+    Commit   = 'premier commit, puis branche develop'
+    Index    = 'codegraph init'
+    Repo     = "dépôt GitHub privé $owner/$Name"
+    Push     = 'push de main et develop, develop par défaut'
+    Entry    = 'entrée dans repos.yaml'
+    Setup    = 'labels et Project (github-setup.ps1)'
+}
+if ($Local) { foreach ($k in 'Repo', 'Push', 'Entry', 'Setup') { $steps.Remove($k) } }
 $done = [System.Collections.Generic.List[string]]::new()
 $current = ''
 
@@ -98,24 +123,24 @@ function Invoke-Step([string] $Title, [scriptblock] $Action) {
 $modules = ConvertTo-Json -Compress -InputObject @($archi.Modules)
 
 try {
-    Invoke-Step 'git init (branche main)' { git init --quiet --initial-branch main $path }
+    Invoke-Step $steps.Init { git init --quiet --initial-branch main $path }
 
-    Invoke-Step 'harness (Copier, dernier tag)' {
+    Invoke-Step $steps.Harness {
         copier copy --quiet --trust --defaults `
             --data "project_name=$Name" --data "description=$Description" `
             --data kind=app --data "modules=$modules" `
             $harnessSource $path
     }
 
-    Invoke-Step 'template-react dans frontend/ (Copier, dernier tag)' {
+    Invoke-Step $steps.React {
         copier copy --quiet --trust --defaults `
             --data "project_name=$Name" --data "theme=$Theme" --data "port=$Port" `
             $reactSource (Join-Path $path 'frontend')
     }
 
-    Invoke-Step 'pnpm install (frontend/)' { pnpm --dir (Join-Path $path 'frontend') install }
+    Invoke-Step $steps.Install { pnpm --dir (Join-Path $path 'frontend') install }
 
-    Invoke-Step 'premier commit, puis branche develop' {
+    Invoke-Step $steps.Commit {
         $versions = foreach ($answers in '.copier-answers.harness.yml', 'frontend/.copier-answers.react.yml') {
             (Get-Content (Join-Path $path $answers) | Select-String '^_commit:\s*(\S+)').Matches.Groups[1].Value
         }
@@ -126,17 +151,17 @@ try {
         git -C $path switch --quiet --create develop
     }
 
-    Invoke-Step 'codegraph init' {
+    Invoke-Step $steps.Index {
         Push-Location $path
         try { codegraph init --yes } finally { Pop-Location }
     }
 
     if (-not $Local) {
-        Invoke-Step "dépôt GitHub privé $owner/$Name" {
+        Invoke-Step $steps.Repo {
             gh repo create "$owner/$Name" --private --description $Description | Out-Null
         }
 
-        Invoke-Step 'push de main et develop, develop par défaut' {
+        Invoke-Step $steps.Push {
             git -C $path remote add origin "git@github.com:$owner/$Name.git"
             if ($LASTEXITCODE -ne 0) { return }
             git -C $path push --quiet --set-upstream origin main develop
@@ -144,20 +169,28 @@ try {
             gh repo edit "$owner/$Name" --default-branch develop | Out-Null
         }
 
-        Invoke-Step 'entrée dans repos.yaml' {
+        Invoke-Step $steps.Entry {
             $file = Join-Path $root 'repos.yaml'
             $text = (Get-Content $file -Raw).TrimEnd("`r", "`n")
             $entry = Format-RepoEntry -Name $Name -Theme $Theme -Archi $archi
             Set-Content -LiteralPath $file -Value "$text`n`n$entry`n" -NoNewline -Encoding utf8NoBOM
         }
 
-        Invoke-Step 'labels et Project (github-setup.ps1)' { & (Join-Path $PSScriptRoot 'github-setup.ps1') }
+        Invoke-Step $steps.Setup { & (Join-Path $PSScriptRoot 'github-setup.ps1') }
     }
 }
 catch {
     Write-Host "`nArrêt à l'étape « $current » : $($_.Exception.Message)" -ForegroundColor Red
     if ($done.Count) { Write-Host "Déjà fait : $($done -join ' ; ')." -ForegroundColor Yellow }
+    $left = @($steps.Values | Where-Object { $_ -notin $done })
+    Write-Host "Reste à faire : $($left -join ' ; ')." -ForegroundColor Yellow
     Write-Host "Rien n'a été supprimé : $path est resté tel quel." -ForegroundColor Yellow
+    if ($Local -or $steps.Repo -notin $done) {
+        Write-Host "Pour recommencer : corriger la cause, supprimer $path, puis relancer." -ForegroundColor Yellow
+    }
+    else {
+        Write-Host "Le dépôt $owner/$Name existe déjà sur GitHub : une relance serait refusée, finir à la main les étapes restantes." -ForegroundColor Yellow
+    }
     exit 1
 }
 

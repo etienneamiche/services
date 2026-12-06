@@ -67,6 +67,9 @@ $script:AcceptedArchis = @(
     [ordered]@{ Name = 'React seul'; Frontend = 'react'; Backend = 'none'; Postgres = $false; Auth = 'none'; Modules = @('react') }
 )
 
+# Types de dépôt qui reçoivent scripts/launch.ps1 du harness (même condition que son dossier dans le template).
+$script:LaunchKinds = @('app', 'game', 'sandbox', 'libs')
+
 # Dossiers de la racine qu'un projet ne peut pas prendre.
 $script:ReservedNames = @('drafts', 'scripts', 'docs', 'site')
 
@@ -131,6 +134,9 @@ function Resolve-LaunchScript {
     $repo = @($Config.repos | Where-Object { $_.name -eq $App }) | Select-Object -First 1
     if ($repo) {
         if ($repo.status -ne 'active') { throw "« $App » est « $($repo.status) » dans repos.yaml : rien à lancer." }
+        if ($repo.kind -notin $script:LaunchKinds) {
+            throw "« $App » est de type « $($repo.kind) » : seuls les types $($script:LaunchKinds -join ', ') ont un lanceur."
+        }
         $path = $repo.fullPath
     }
     else {
