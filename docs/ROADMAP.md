@@ -232,7 +232,9 @@ Release **v0.3.0**.
 **Tests et critère de sortie**
 - Un projet « React seul » est généré, lancé et passe le doctor. **Biome tourne avec la config du module `react`** et la valide sur du vrai code.
 - Une feature y est développée selon le circuit de la phase 4.
-- On change de thème, de palette et de mode dans le *playground*. Le projet généré prend le thème choisi à sa création, et le sélecteur de son en-tête change la palette et le mode.
+- On change de thème, de palette et de mode dans le *playground*. Le projet généré prend le thème choisi à sa création.
+- Le sélecteur de palette et de mode, fourni par `@marblestudio/ui` pour l'en-tête des apps (cadrage §11), est **reporté** : il ne fait pas partie du critère de sortie, et sa phase reste à fixer.
+- Le projet généré est **`demo-stack`**, privé : il deviendra l'app de test de H1 en phase 6.
 
 ---
 
@@ -252,7 +254,7 @@ Release **v0.3.0**.
 - **Aucun fichier de secret en clair** n'apparaît sur le disque pendant leur exécution.
 - Un agent crée un secret par `secret-new.ps1` sans que sa valeur apparaisse dans la conversation.
 - Un tag de chaque paquet de `libs` le publie sur son registre par la CI, et l'image de migration sur GHCR se tire sans jeton.
-- **L'app de test de H1** (React + .NET + Postgres, dépôt privé) est générée par les templates, et un tag pousse ses images privées sur GHCR, construites avec les paquets de `libs` publiés sur npm et nuget.org.
+- **L'app de test de H1** (React + .NET + Postgres, dépôt privé) est générée par les templates : `demo-stack`, créée en « React seul » en phase 5, reçoit le back et la base par `new-project.ps1 -Add`, et un tag pousse ses images privées sur GHCR, construites avec les paquets de `libs` publiés sur npm et nuget.org.
 
 ---
 
