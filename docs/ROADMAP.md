@@ -241,12 +241,13 @@ Release **v0.3.0**.
 - **`template-react` [v0.1.0](https://github.com/etienneamiche/template-react/releases/tag/v0.1.0)** : le socle « React seul » (TanStack Router, i18n, `/config.js` validé par zod, react-hook-form + zod, Vitest, Playwright et axe), la question `theme`, et les questions cachées `has_backend`, `api` et `auth`, qui refusent ce qui arrive en phase 6. `@marblestudio/ui` s'installe en copie locale injectée jusqu'à sa publication : un lien chargeait le React de `libs` et cassait les hooks dans Vitest.
 - **Harness [v0.6.0](https://github.com/etienneamiche/harness/releases/tag/v0.6.0)** : le module `react` contrôle `frontend/` et `node/` à chaque fin de tour (Biome, `typecheck`), et pose `scripts/launch.ps1`, construit depuis les modules. Installé dans `libs` et `template-react`.
 - **Dans `services`** : `setup-workstation.ps1` installe Node 24+ et pnpm 10+ ([services#27](https://github.com/etienneamiche/services/pull/27)) ; `new-project.ps1` et `launch.ps1` ([services#32](https://github.com/etienneamiche/services/pull/32)).
-- **Critère de sortie** : `demo-stack` a été généré par `new-project.ps1` (dépôt privé, `develop` par défaut, labels, Project, `repos.yaml`), passe le doctor avec ses autotests, et `launch.ps1 demo-stack` le sert avec le thème `app`. La page `/demo` y a été développée en session interactive, de `/idea` à la fusion par `git-ops` après une revue `auditor` ([demo-stack#2](https://github.com/etienneamiche/demo-stack/pull/2)).
+- **Critère de sortie** : `demo-stack` a été généré par `new-project.ps1` (dépôt privé, `develop` par défaut, labels, Project, `repos.yaml`), passe le doctor avec ses autotests, et `launch.ps1 demo-stack` le sert avec le thème `app`. La page `/demo` (prévue d'abord : la version dans le pied de page) y a été développée en session interactive, de `/idea` à la fusion par `git-ops` après une revue `auditor` ([demo-stack#2](https://github.com/etienneamiche/demo-stack/pull/2)).
 - **Réserves** :
   - `/review` n'a pas tourné pendant la feature de `demo-stack` : `/feature` devait le lancer avant de rendre la main, et la session qui l'a menée n'est plus là pour dire pourquoi ;
   - le projet généré n'a ni `scripts/test.ps1` ni `scripts/lint.ps1`, que les conventions annoncent : `/ship` a donné les commandes `pnpm` à la place. Ces fichiers communs arrivent avec ceux de la phase 6 ;
   - le premier commit de `/ship` a été refusé par `git-guard` : `git-ops` avait créé le fichier du message dans la même commande que le commit, et le hook, qui lit ce fichier avant l'exécution, l'a trouvé vide. Le commit est passé en deux appels ;
   - le sélecteur de palette et de mode est reporté ([#34](https://github.com/etienneamiche/services/issues/34)).
+  - des options de `template-react`, seules `api: none` et `auth: none` existent : `api: openapi`, `auth` (`forward-auth`, `oidc`) et `google` passent en phase 6, avec le premier backend ; `realtime` (SignalR) passe en phase 7, avec le serveur du jeu multijoueur.
 - **Leçons** :
   - Claude Code a désormais un `/ship` intégré, qui masque celui du harness. `"skillOverrides": { "ship-local": "off" }` dans `~/.claude/settings.json` le désactive, sans toucher à `/steward` ; un nouveau poste doit le recevoir ;
   - Biome 2.6 formate aussi le YAML, et Copier écrit entre guillemets simples un `_commit` fait de chiffres : le fichier de réponses de Copier est exclu du format ([template-react#4](https://github.com/etienneamiche/template-react/pull/4)) ;
@@ -259,6 +260,7 @@ Release **v0.3.0**.
 **Livrables**
 - `template-dotnet` (Controller → Service → Dal / Clients, test d'architecture, `scripts/db.ps1` pour `db-ops`) et `template-python` (module léger, option `jobs`).
 - Les options `postgres` (Docker en local, migrations DbUp) et `auth`, avec auth désactivée en local.
+- Les options de `template-react` qui demandent un backend : `api: openapi` (client Orval et TanStack Query, généré depuis la spécification OpenAPI du back), `auth` (`forward-auth`, `oidc`) et `google`.
 - **Dans `libs`** : `MarbleStudio.Hosting` et `marblestudio-hosting` (logs, OpenTelemetry, Problem Details, sondes, validation, authentification, `ICurrentUser`, permissions, impersonation, `ServiceResult<T>`), et l'**exécutable de migration DbUp** (image commune). **Publiés par la CI de `libs`**, avancée de la phase 10 : les paquets sur **npm, nuget.org et PyPI** en *trusted publishing* (cadrage §14), l'image de migration sur GHCR, rendue publique. Ces registres se lisent sans jeton : ni la CI des apps ni le profil `dev` n'ont besoin d'un secret pour les installer. `release-lib.ps1` (cadrage §14) tague un paquet, et la CI le publie. La portée npm `@marblestudio` se réserve avant la première publication, et le préfixe NuGet `MarbleStudio` se demande à nuget.org, qui peut le refuser. Si le *trusted publishing* d'un registre exige un paquet qui existe déjà, sa première version se publie à la main.
 - **Les secrets de dev** : `homelab/secrets/dev/<app>.sops.yaml`, injectés par `launch.ps1` via `sops exec-env`. Les scripts `secret-new.ps1` (valeur générée, jamais affichée, utilisable par un agent) et `secret-set.ps1` (saisie masquée par toi).
 - `setup-workstation.ps1` : outil `csharp-ls` (pour le plugin `csharp-lsp`).
@@ -283,6 +285,7 @@ Release **v0.3.0**.
 - joueurs invités, et connexion Authentik en option ;
 - sauvegardes de partie versionnées (option `postgres`) ;
 - client React avec rendu DOM + CSS, et contrats générés depuis le C#.
+- l'option `realtime` (`signalr`) de `template-react` : client SignalR typé, pour les apps comme pour le jeu.
 
 **Critère de sortie.**
 - Deux navigateurs jouent ensemble en local.
