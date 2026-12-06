@@ -435,7 +435,7 @@ middleware .NET / Python    ──POST──▶    · limite le débit          
 - Les composants qui manquent à shadcn (jauges, valeurs chiffrées, contrôles propres à un design) s'ajoutent au paquet, et chaque thème les habille.
 - Les polices sont livrées avec le paquet, jamais chargées depuis un service tiers.
 
-**Le thème d'une app est fixé à sa création** (`theme:` dans `repos.yaml`) : elle n'importe que lui, et Renovate le tient à jour. **La palette et le mode se changent dans l'app**, par un sélecteur que fournit `@marblestudio/ui` et que `template-react` place dans l'en-tête de l'app. Le choix est gardé dans le navigateur. À la première visite, l'app prend la palette par défaut de son thème et le mode du système (`prefers-color-scheme`).
+**Le thème d'une app est fixé à sa création** (`theme:` dans `repos.yaml`) : elle n'importe que lui, et Renovate le tient à jour. **La palette et le mode se changent dans l'app**, par un sélecteur que fournit `@marblestudio/ui` et que `template-react` place dans l'en-tête de l'app (reporté, voir la roadmap, phase 5). Le choix est gardé dans le navigateur. À la première visite, l'app prend la palette par défaut de son thème et le mode du système (`prefers-color-scheme`).
 
 **Le *playground*** (`libs/node/playground`, une app Vite) affiche **tous les composants** dans tous leurs états, et passe **d'un thème, d'une palette ou d'un mode à l'autre** en direct. Il n'édite pas les thèmes : un design se modifie dans `libs`, par une PR. Avant cette PR, le design est relu dans le *playground* avec le skill `impeccable` (critique et audit de l'interface).
 

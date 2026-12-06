@@ -64,3 +64,10 @@ repos:
     kind: app
     visibility: private
     status: planned        # phase 11
+
+  - name: demo-stack
+    kind: app
+    visibility: private
+    status: active
+    theme: app
+    archi: { frontend: react, backend: none, postgres: false, auth: none }

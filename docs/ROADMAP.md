@@ -232,7 +232,9 @@ Release **v0.3.0**.
 **Tests et critère de sortie**
 - Un projet « React seul » est généré, lancé et passe le doctor. **Biome tourne avec la config du module `react`** et la valide sur du vrai code.
 - Une feature y est développée selon le circuit de la phase 4.
-- On change de thème, de palette et de mode dans le *playground*. Le projet généré prend le thème choisi à sa création, et le sélecteur de son en-tête change la palette et le mode.
+- On change de thème, de palette et de mode dans le *playground*. Le projet généré prend le thème choisi à sa création.
+- Le sélecteur de palette et de mode, fourni par `@marblestudio/ui` pour l'en-tête des apps (cadrage §11), est **reporté** pour clore la phase sans attendre ce composant : il ne fait pas partie du critère de sortie, et sa phase reste à fixer ([#34](https://github.com/etienneamiche/services/issues/34) en garde le suivi).
+- Le projet généré est **`demo-stack`**, dépôt privé : il deviendra l'app de test de H1 en phase 6.
 
 ---
 
@@ -244,6 +246,7 @@ Release **v0.3.0**.
 - **Dans `libs`** : `MarbleStudio.Hosting` et `marblestudio-hosting` (logs, OpenTelemetry, Problem Details, sondes, validation, authentification, `ICurrentUser`, permissions, impersonation, `ServiceResult<T>`), et l'**exécutable de migration DbUp** (image commune). **Publiés par la CI de `libs`**, avancée de la phase 10 : les paquets sur **npm, nuget.org et PyPI** en *trusted publishing* (cadrage §14), l'image de migration sur GHCR, rendue publique. Ces registres se lisent sans jeton : ni la CI des apps ni le profil `dev` n'ont besoin d'un secret pour les installer. `release-lib.ps1` (cadrage §14) tague un paquet, et la CI le publie. La portée npm `@marblestudio` se réserve avant la première publication, et le préfixe NuGet `MarbleStudio` se demande à nuget.org, qui peut le refuser. Si le *trusted publishing* d'un registre exige un paquet qui existe déjà, sa première version se publie à la main.
 - **Les secrets de dev** : `homelab/secrets/dev/<app>.sops.yaml`, injectés par `launch.ps1` via `sops exec-env`. Les scripts `secret-new.ps1` (valeur générée, jamais affichée, utilisable par un agent) et `secret-set.ps1` (saisie masquée par toi).
 - `setup-workstation.ps1` : outil `csharp-ls` (pour le plugin `csharp-lsp`).
+- `new-project.ps1` : les archis de la phase 6 et l'option `-Add <brique>`, qui ajoute une brique à un projet existant (cadrage §3).
 - **Une CI minimale des apps**, avancée de la phase 10. Comme tout fichier commun à la racine d'une app, son workflow vient du harness (cadrage §3). À chaque tag, il construit les images de l'app (front, back, migration) et les pousse, privées, sur GHCR. Il installe les paquets de `libs` depuis npm et nuget.org, sans jeton, et pousse avec le `GITHUB_TOKEN` du workflow (`permissions` : `contents: read` et `packages: write`). Ni tests, ni GitVersion, ni PR dans `homelab` : ils restent en phase 10.
 
 **Tests et critère de sortie.**
@@ -252,7 +255,7 @@ Release **v0.3.0**.
 - **Aucun fichier de secret en clair** n'apparaît sur le disque pendant leur exécution.
 - Un agent crée un secret par `secret-new.ps1` sans que sa valeur apparaisse dans la conversation.
 - Un tag de chaque paquet de `libs` le publie sur son registre par la CI, et l'image de migration sur GHCR se tire sans jeton.
-- **L'app de test de H1** (React + .NET + Postgres, dépôt privé) est générée par les templates, et un tag pousse ses images privées sur GHCR, construites avec les paquets de `libs` publiés sur npm et nuget.org.
+- **L'app de test de H1** (React + .NET + Postgres, dépôt privé) est générée par les templates : `demo-stack`, créée en « React seul » en phase 5, reçoit le back et la base par `new-project.ps1 -Add`, et un tag pousse ses images privées sur GHCR, construites avec les paquets de `libs` publiés sur npm et nuget.org.
 
 ---
 
@@ -363,7 +366,7 @@ Le compteur d'étapes de la phase en cours se tient dans `homelab/docs/03-roadma
 - le harness, de type `infra`, est installé, comme dans les autres dépôts. `homelab` est privé et sans protection de branche gratuite : `git-guard` y protège `main`, chaque PR reçoit une revue `auditor`, et **aucun agent ne fusionne** (`merge-pr.ps1` refuse les PR de `homelab`). C'est toi qui fusionnes, à la main ;
 - le **module `infra`** du harness (depuis v0.4.0), installé dans `homelab` par `copier update` : conventions pour Ansible, OpenTofu, les manifestes Kubernetes et SOPS, lint d'Ansible, d'OpenTofu et des manifestes, et la règle `infra-guard`, qui demande l'accord de l'utilisateur, par un code tapé dans le chat, avant une action (`tofu apply`, `ansible-playbook`, `kubectl apply` et `delete`, `helm upgrade`, `argocd app sync`). C'est une garde au mieux, que des détours déclarés contournent (alias, action hors des programmes d'infra par `ssh`, `scp` ou `rsync`).
 
-**Ce que H1 ne livre pas**, parce que `services` le livre : les templates d'application et la CI minimale des apps et de `libs` (phases 5 et 6), la CI complète des apps, GitVersion et Renovate (phase 10), le déploiement d'une app créée par `/start-project` et `services-map` (phase 11). H1 se valide avec deux apps : une app existante, privée, sur le VPN, et l'app de test publique (front, back et base), générée par les templates, puis supprimée.
+**Ce que H1 ne livre pas**, parce que `services` le livre : les templates d'application et la CI minimale des apps et de `libs` (phases 5 et 6), la CI complète des apps, GitVersion et Renovate (phase 10), le déploiement d'une app créée par `/start-project` et `services-map` (phase 11). H1 se valide avec deux apps : une app existante, privée, sur le VPN, et l'app de test publique (front, back et base), générée par les templates, puis supprimée : son déploiement, sa base, sa route publique, ses images sur GHCR, son dépôt `demo-stack` et son entrée dans `repos.yaml`.
 
 ---
 
