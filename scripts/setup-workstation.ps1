@@ -35,7 +35,8 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'lib' 'Services.psm1') -Force
 
 # Name : nom affiché · Cmd : exécutable · Min : version minimale · Roles : profils concernés
-# Source : winget:<id> | uvtool:<paquet> | manual:<instruction>
+# Source : winget:<id> | uvtool:<paquet> | dotnettool:<paquet> | manual:<instruction>
+# Requires : outil et version dont l'installation a besoin (facultatif)
 $tools = @(
     @{ Name = 'git';       Cmd = 'git';       Min = '2.45';  Roles = 'dev', 'admin'; Source = 'winget:Git.Git' }
     @{ Name = 'gh';        Cmd = 'gh';        Min = '2.60';  Roles = 'dev', 'admin'; Source = 'winget:GitHub.cli' }
@@ -47,7 +48,7 @@ $tools = @(
     # SDK le plus récent présent (`dotnet --version` hors d'un dossier qui a un global.json).
     @{ Name = 'dotnet';    Cmd = 'dotnet';    Min = '11.0';  Roles = 'dev', 'admin'; Source = 'winget:Microsoft.DotNet.SDK.11' }
     # Serveur de langage du plugin csharp-lsp (cadrage §6). Exige le SDK 11 : placé après dotnet.
-    @{ Name = 'csharp-ls'; Cmd = 'csharp-ls'; Min = '0.29';  Roles = 'dev', 'admin'; Source = 'dotnettool:csharp-ls' }
+    @{ Name = 'csharp-ls'; Cmd = 'csharp-ls'; Min = '0.29';  Roles = 'dev', 'admin'; Source = 'dotnettool:csharp-ls'; Requires = @{ Cmd = 'dotnet'; Min = '11.0' } }
     @{ Name = 'docker';    Cmd = 'docker';    Min = '27.0';  Roles = 'dev', 'admin'; Source = 'winget:Docker.DockerDesktop' }
     @{ Name = 'gitleaks';  Cmd = 'gitleaks';  Min = '8.18';  Roles = 'dev', 'admin'; Source = 'winget:Gitleaks.Gitleaks'; Args = @('version') }
     @{ Name = 'git-cliff'; Cmd = 'git-cliff'; Min = '2.0';   Roles = 'dev', 'admin'; Source = 'winget:orhun.git-cliff' }
@@ -127,6 +128,18 @@ foreach ($tool in $tools | Where-Object { $_.Roles -contains $Role }) {
     $isManual = $tool.Source.StartsWith('manual:')
 
     $needsAction = (-not $current) -or ($Upgrade -and $current -lt $min)
+
+    # Prérequis absent ou trop ancien (SDK .NET 11 pour csharp-ls) : l'installation échouerait, ou
+    # s'arrêterait si la commande manque. On le dit, sans rien lancer.
+    if ($tool.ContainsKey('Requires') -and ((-not $current) -or $current -lt $min)) {
+        $required = Get-ToolVersion -Command $tool.Requires.Cmd
+        if (-not $required -or $required -lt [version] $tool.Requires.Min) {
+            $found = if ($required) { "$required" } else { 'absent' }
+            Add-Result $tool.Name 'FAIL' "exige $($tool.Requires.Cmd) $($tool.Requires.Min) ou plus ($found) : relancer avec -Upgrade"
+            continue
+        }
+    }
+
     if ($needsAction -and -not $Check -and -not $isManual) {
         Install-Tool $tool
         $current = Get-Version $tool $versionArgs
