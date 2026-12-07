@@ -30,14 +30,14 @@
 | 3 ✅ | Conventions de code | 2 |
 | 4 ✅ | Process de travail : issues, Project, skills | 2, 3 |
 | 5 ✅ | `template-react`, `libs/ui`, thèmes, *playground* | 4 |
-| 6 | `template-dotnet`, `template-python`, secrets de dev | 5 |
+| 6 | `template-dotnet`, secrets de dev | 5 |
 | 7 | `template-game-multi` | 6 |
 | 8 | Mises à jour et propagation | 6 |
 | 9 | Harness racine, architecte, `/start-project`, `/evolve`, `/integrate` | 8 |
 | 10 | CI/CD | 9 |
 | 11 | Ce qui dépend de la plateforme k3s | 10 + H1 |
 
-> **Révision du 2026-12-02.** Les dépôts et les images des apps deviennent **privés** (cadrage §1 et §2). La phase 6 livre une **CI minimale**, avancée de la phase 10, pour que l'app de test de H1 soit une vraie app générée : `libs` publie ses paquets sur npm, nuget.org et PyPI, avancés eux aussi de la phase 10, et chaque app pousse ses images sur GHCR. La phase 10 ajoute des **runners auto-hébergés** sur le cluster. Le backend reste en **.NET** et les modules en **Python** ; Rust est en réserve.
+> **Révision du 2026-12-02.** Les dépôts et les images des apps deviennent **privés** (cadrage §1 et §2). La phase 6 livre une **CI minimale**, avancée de la phase 10, pour que l'app de test de H1 soit une vraie app générée : `libs` publie ses paquets sur npm et nuget.org, avancés eux aussi de la phase 10, et chaque app pousse ses images sur GHCR. La phase 10 ajoute des **runners auto-hébergés** sur le cluster. Le backend reste en **.NET** ; Rust est en réserve. Python y passe le 2026-12-07, faute d'usage (« En réserve »).
 
 ---
 
@@ -255,20 +255,20 @@ Release **v0.3.0**.
 
 ---
 
-## Phase 6 — .NET, Python et secrets de dev
+## Phase 6 — .NET et secrets de dev
 
 **Livrables**
-- `template-dotnet` (Controller → Service → Dal / Clients, test d'architecture, `scripts/db.ps1` pour `db-ops`) et `template-python` (module léger, option `jobs`).
+- `template-dotnet` (Controller → Service → Dal / Clients, test d'architecture, `scripts/db.ps1` pour `db-ops`).
 - Les options `postgres` (Docker en local, migrations DbUp) et `auth`, avec auth désactivée en local.
 - Les options de `template-react` qui demandent un backend : `api: openapi` (client Orval et TanStack Query, généré depuis la spécification OpenAPI du back), `auth` (`forward-auth`, `oidc`) et `google`.
-- **Dans `libs`** : `MarbleStudio.Hosting` et `marblestudio-hosting` (logs, OpenTelemetry, Problem Details, sondes, validation, authentification, `ICurrentUser`, permissions, impersonation, `ServiceResult<T>`), et l'**exécutable de migration DbUp** (image commune). **Publiés par la CI de `libs`**, avancée de la phase 10 : les paquets sur **npm, nuget.org et PyPI** en *trusted publishing* (cadrage §14), l'image de migration sur GHCR, rendue publique. Ces registres se lisent sans jeton : ni la CI des apps ni le profil `dev` n'ont besoin d'un secret pour les installer. `release-lib.ps1` (cadrage §14) tague un paquet, et la CI le publie. La portée npm `@marblestudio` se réserve avant la première publication, et le préfixe NuGet `MarbleStudio` se demande à nuget.org, qui peut le refuser. Si le *trusted publishing* d'un registre exige un paquet qui existe déjà, sa première version se publie à la main.
+- **Dans `libs`** : `MarbleStudio.Hosting` (logs, OpenTelemetry, Problem Details, sondes, validation, authentification, `ICurrentUser`, permissions, impersonation, `ServiceResult<T>`), et l'**exécutable de migration DbUp** (image commune). **Publiés par la CI de `libs`**, avancée de la phase 10 : les paquets sur **npm et nuget.org** en *trusted publishing* (cadrage §14), l'image de migration sur GHCR, rendue publique. Ces registres se lisent sans jeton : ni la CI des apps ni le profil `dev` n'ont besoin d'un secret pour les installer. `release-lib.ps1` (cadrage §14) tague un paquet, et la CI le publie. La portée npm `@marblestudio` se réserve avant la première publication, et le préfixe NuGet `MarbleStudio` se demande à nuget.org, qui peut le refuser. Si le *trusted publishing* d'un registre exige un paquet qui existe déjà, sa première version se publie à la main.
 - **Les secrets de dev** : `homelab/secrets/dev/<app>.sops.yaml`, injectés par `launch.ps1` via `sops exec-env`. Les scripts `secret-new.ps1` (valeur générée, jamais affichée, utilisable par un agent) et `secret-set.ps1` (saisie masquée par toi).
 - `setup-workstation.ps1` : outil `csharp-ls` (pour le plugin `csharp-lsp`).
 - `new-project.ps1` : les archis de la phase 6 et l'option `-Add <brique>`, qui ajoute une brique à un projet existant (cadrage §3).
 - **Une CI minimale des apps**, avancée de la phase 10. Comme tout fichier commun à la racine d'une app, son workflow vient du harness (cadrage §3). À chaque tag, il construit les images de l'app (front, back, migration) et les pousse, privées, sur GHCR. Il installe les paquets de `libs` depuis npm et nuget.org, sans jeton, et pousse avec le `GITHUB_TOKEN` du workflow (`permissions` : `contents: read` et `packages: write`). Ni tests, ni GitVersion, ni PR dans `homelab` : ils restent en phase 10.
 
 **Tests et critère de sortie.**
-- Les combinaisons « .NET seul », « .NET + React + BDD », « … + auth » et « Python + React (jobs) » sont générées, lancées et passent le doctor. Les fronts avec backend sont générés avec `api: openapi`, et leur client, généré depuis la spécification OpenAPI du back, appelle l'API en local.
+- Les combinaisons « .NET seul », « .NET + React + BDD » et « … + auth » sont générées, lancées et passent le doctor. Les fronts avec backend sont générés avec `api: openapi`, et leur client, généré depuis la spécification OpenAPI du back, appelle l'API en local.
 - `google` est généré et compile avec `auth: oidc` ; la connexion Google réelle s'éprouve avec Authentik, en phase 11.
 - **`analyzers.globalconfig` tourne sur du vrai code.**
 - **Aucun fichier de secret en clair** n'apparaît sur le disque pendant leur exécution.
@@ -337,7 +337,7 @@ Dans `template-react` : l'option `realtime` (`signalr`), un client SignalR typé
 
   `homelab` et les apps, privés, gardent leur limite connue, faute de protection de branche gratuite : seuls le harness et la revue `auditor` les protègent.
 - GitVersion et le gitflow des apps, avec les images publiées, privées, sur GHCR. La CI complète des apps (build, tests, lint, gitleaks) remplace la CI minimale de la phase 6.
-- Le *playground* sur GitHub Pages. La publication de `libs` sur npm, nuget.org et PyPI est déjà en place depuis la phase 6.
+- Le *playground* sur GitHub Pages. La publication de `libs` sur npm et nuget.org est déjà en place depuis la phase 6.
 - **La CI de `harness`** : génération de chaque archi, build, tests et Pester en `-Deep`.
 - Renovate (preset commun, tous les deux jours, fusion automatique des correctifs et des dépendances de dev).
 - **Des runners GitHub Actions auto-hébergés** sur le cluster k3s de la maison, si les 2 000 minutes mensuelles des dépôts privés ne suffisent plus. Leur facturation sur GitHub Free est à revérifier avant de les installer.
@@ -402,3 +402,4 @@ Des sujets écartés volontairement, à reprendre plus tard par `/evolve`.
 | **Coffre-fort de secrets hébergé** (OpenBao) | 2026-10-14 | Inutile pour un seul humain ; à reprendre s'il y a plusieurs personnes ou un besoin de rotation automatique |
 | **Relais Redis pour SignalR** (plusieurs instances d'une app) | 2026-10-14 | Une instance suffit tant que la charge le permet |
 | **Rust comme langage de backend** (axum), à côté de .NET | 2026-12-02 | Gain de mémoire modeste face à .NET en Native AOT, et pas d'équivalent officiel de SignalR. À essayer sur une app isolée, une fois les templates .NET stables |
+| **Python** : `template-python` (module léger, option `jobs`), l'archi « Python + React (jobs) », `marblestudio-hosting` dans `libs` et sa publication sur PyPI. Le module `python` du harness (phase 3) reste tel quel | 2026-12-07 | Aucune app n'en a l'usage. À reprendre dans la phase qui suit celle en cours dès qu'une app en a besoin |

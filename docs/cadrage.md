@@ -119,7 +119,7 @@ Copier ne compose pas plusieurs templates de lui-même. C'est `new-project.ps1` 
 - **Chaque fichier a un seul propriétaire.** Un template n'écrit que dans son dossier. Les fichiers communs à la racine (`scripts/launch.ps1`, `scripts/test.ps1`, CI, `.gitignore`) viennent du harness, qui les construit à partir des `module.json` des modules présents. Postgres est une option de `template-dotnet` : son `docker-compose` vit dans `backend/`, et le module `dotnet` le démarre au lancement.
 - **Les ports locaux viennent d'un registre**, la clé `ports` de chaque app dans `repos.yaml`. Chaque app reçoit un bloc de 10 ports à partir de 5200 : `front` au premier, `back` au deuxième, `db` (le Postgres de Docker) au troisième, le reste en réserve. `new-project.ps1` prend le premier bloc libre, en comptant les projets `-Local` présents sur le disque, et passe ses ports aux templates. Ni l'utilisateur ni un agent ne choisissent un port. Le doctor racine signale un port pris deux fois, un bloc mal formé, ou un front qui ne démarre pas sur son port. Les domaines et l'exposition d'une app déployée sont dans le dépôt privé `homelab` (tableau « Apps » de `docs/adressage.md`) ; la page d'état locale réunit les deux.
 - **Une brique s'ajoute après coup** : `new-project.ps1 -Add <brique>` applique le template dans son dossier, met à jour les `modules` du harness (`copier update --data`) et le bloc `archi`. Passer de « .NET seul » à « .NET + React » ne crée pas de nouveau projet. Ce mode arrive en phase 6, avec le deuxième template. Dès la phase 5, `template-react` a ses questions cachées.
-- **Chaque archi de la liste est testée** : générée, lancée, et validée par le doctor (critères des phases 5 et 6, puis la CI de `harness` en phase 10).
+- **Chaque archi de la liste est testée** : générée, lancée, et validée par le doctor (critères des phases 5 à 7 ; « Python + React » à sa sortie de réserve, voir la roadmap ; puis la CI de `harness` en phase 10).
 
 ---
 
@@ -486,7 +486,7 @@ Objectif : mettre aux normes un site développé à côté, **sans tout refaire*
 
 **Les actions sur l'infra** (`tofu apply`, `ansible-playbook`, `kubectl apply`, `helm upgrade`, `argocd app sync`…) ne passent pas par des scripts racine. Le module `infra` du harness, installé dans `homelab` avant H1, les encadre par sa règle `infra-guard`. Chaque action est refusée avec un code. Elle passe une seule fois, relancée à l'identique, quand l'utilisateur a écrit `ok infra <code>` seul dans un message du chat. La règle exige aussi le cluster nommé (`--context` pour `kubectl`, `--kube-context` pour `helm`) et un plan OpenTofu enregistré. C'est une garde au mieux : l'agent tourne sous le compte de l'utilisateur.
 
-**Publication de `libs`**, dès la phase 6 : par *trusted publishing* (OIDC depuis GitHub Actions) sur npm, nuget.org et PyPI. Aucun jeton longue durée n'est stocké. La portée npm `@marblestudio` est à réserver avant, et le préfixe NuGet `MarbleStudio` à demander. GitHub Packages est écarté : ses registres npm et NuGet exigent un jeton même pour lire un paquet public, et sa portée npm serait celle du compte, `marblestudio` appartenant sur GitHub à une organisation tierce.
+**Publication de `libs`**, dès la phase 6 : par *trusted publishing* (OIDC depuis GitHub Actions) sur npm et nuget.org, puis sur PyPI avec le premier paquet Python (roadmap, « En réserve »). Aucun jeton longue durée n'est stocké. La portée npm `@marblestudio` est à réserver avant, et le préfixe NuGet `MarbleStudio` à demander. GitHub Packages est écarté : ses registres npm et NuGet exigent un jeton même pour lire un paquet public, et sa portée npm serait celle du compte, `marblestudio` appartenant sur GitHub à une organisation tierce.
 
 ---
 
@@ -604,6 +604,6 @@ Voir [`ROADMAP.md`](ROADMAP.md) : 12 phases, chacune avec ses livrables, ses tes
 | Jeux | Tour par tour et temps réel léger ; serveur qui fait autorité ; sauvegardes de partie versionnées. Action temps réel et client lourd : en réserve |
 | Tests | Unitaires, intégration contre le Postgres local (pas de Testcontainers), composants (Testing Library + MSW), Playwright + axe sur les parcours critiques. Couverture sans seuil bloquant |
 
-**Briques communes à livrer dans `libs`** (phases 5 et 6) : `MarbleStudio.Hosting` (.NET) et `marblestudio-hosting` (Python) branchent en une ligne logs, OpenTelemetry, Problem Details, sondes, validation, authentification et `ICurrentUser` ; l'exécutable de migration DbUp ; les clients des API internes (`MarbleStudio.<Service>.Client`).
+**Briques communes à livrer dans `libs`** (phases 5 et 6 ; la brique Python est en réserve, voir la roadmap) : `MarbleStudio.Hosting` (.NET) et `marblestudio-hosting` (Python) branchent en une ligne logs, OpenTelemetry, Problem Details, sondes, validation, authentification et `ICurrentUser` ; l'exécutable de migration DbUp ; les clients des API internes (`MarbleStudio.<Service>.Client`).
 
 **Ajouts au chart générique de `homelab`** : l'exposition `internal` (aucune route, NetworkPolicy limitée à l'app appelante), un volume persistant optionnel, et le Job de migration DbUp à la place du bundle EF prévu au doc 07 §6.

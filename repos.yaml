@@ -51,7 +51,7 @@ repos:
   - name: template-python
     kind: template
     visibility: public
-    status: planned        # phase 6
+    status: planned        # en réserve (roadmap)
 
   - name: template-game-multi
     kind: template
