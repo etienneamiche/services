@@ -151,6 +151,20 @@ Describe 'Ports locaux' {
             $config.repos += @{ name = 'autre'; ports = @{ db = 5212 } }
             Get-NextPortBlock -Config $config -Root $root | Should -Be 5240
         }
+
+        It 'ne compte pas deux fois un dépôt dont le dossier diffère du nom' {
+            $root = Join-Path $TestDrive 'chemin'
+            New-App $root 'xdir' 5220
+            $config = @{ repos = @(@{ name = 'x'; ports = @{ front = 5220 }; fullPath = (Join-Path $root 'xdir') }) }
+            @(Get-PortUsage -Config $config -Root $root).Count | Should -Be 1
+            Test-PortRegistry -Config $config -Root $root | Should -BeNullOrEmpty
+        }
+
+        It 'ignore une entrée mal formée sans planter' {
+            $root = Join-Path $TestDrive 'vide'
+            $config = @{ repos = @(@{ name = 'casse'; ports = 5200 }, @{ name = 'bon'; ports = @{ front = 5200 } }) }
+            Get-NextPortBlock -Config $config -Root $root | Should -Be 5210
+        }
     }
 
     Context 'Test-PortRegistry' {
@@ -188,6 +202,11 @@ Describe 'Ports locaux' {
             @{ Why = 'un bloc non aligné'; Ports = @{ front = 5205 }; Message = '*hors d''un bloc*' }
             @{ Why = 'un port sous 5200'; Ports = @{ front = 5190 }; Message = '*hors d''un bloc*' }
             @{ Why = 'une brique inconnue'; Ports = @{ redis = 5213 }; Message = '*brique « redis » inconnue*' }
+            @{ Why = 'des ports en scalaire'; Ports = 5200; Message = '*ports doit être une table*' }
+            @{ Why = 'des ports en liste'; Ports = @(5200); Message = '*ports doit être une table*' }
+            @{ Why = 'une table vide'; Ports = @{}; Message = '*ports doit être une table*' }
+            @{ Why = 'un port non numérique'; Ports = @{ front = '52OO' }; Message = '*« 52OO » de front n''est pas un entier*' }
+            @{ Why = 'un port au-delà de 65535'; Ports = @{ front = 70000 }; Message = '*« 70000 » de front n''est pas un entier*' }
         ) {
             $config = @{ repos = @(@{ name = 'x'; ports = $Ports }) }
             (Test-PortRegistry -Config $config -Root $root).Message | Should -BeLike $Message

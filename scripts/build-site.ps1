@@ -304,11 +304,14 @@ else { $warnings.Add('homelab/docs/adressage.md absent : pas de schéma du homel
 # --- Adressage : ports locaux (repos.yaml) et domaines des apps (homelab) ---------------------------
 
 function Get-MdTableRows([string] $Text, [string] $Heading) {
-    # Lignes du premier tableau sous « ## Heading », en-tête et séparateur exclus : une liste de cellules par ligne.
-    $at = $Text.IndexOf("## $Heading")
-    if ($at -lt 0) { return $null }
-    $block = ($Text.Substring($at) -split '(?m)^## ', 3)[1]
-    $rows = @([regex]::Matches($block, '(?m)^\|(.+)\|\s*$') | ForEach-Object { , @($_.Groups[1].Value -split '\|' | ForEach-Object Trim) })
+    # Lignes du premier tableau sous le titre exact « ## Heading », en-tête et séparateur exclus :
+    # une liste de cellules par ligne, $null si le titre est absent.
+    $m = [regex]::Match($Text, "(?m)^## $([regex]::Escape($Heading))[ \t]*\r?$")
+    if (-not $m.Success) { return $null }
+    $section = ($Text.Substring($m.Index + $m.Length) -split '(?m)^## ', 2)[0]
+    $table = [regex]::Match($section, '(?m)(^\|.*\|[ \t]*\r?\n?)+')
+    if (-not $table.Success) { return , @() }
+    $rows = @([regex]::Matches($table.Value, '(?m)^\|(.+)\|[ \t]*\r?$') | ForEach-Object { , @($_.Groups[1].Value -split '\|' | ForEach-Object Trim) })
     , @($rows | Select-Object -Skip 2)
 }
 

@@ -154,21 +154,45 @@ function Get-DeclaredFrontPort {
     $null
 }
 
+function Get-PortShapeProblem {
+    # Raison pour laquelle la clé ports d'une entrée de repos.yaml est illisible, ou $null si elle est absente ou bien formée :
+    # une table de briques vers des ports entiers entre 1024 et 65535.
+    param([Parameter(Mandatory)] $Repo)
+    if (-not $Repo.ContainsKey('ports')) { return $null }
+    $ports = $Repo.ports
+    if ($ports -isnot [System.Collections.IDictionary] -or -not $ports.Count) {
+        return "$($Repo.name) : ports doit être une table de briques, par exemple { front: 5210 }."
+    }
+    foreach ($brick in $ports.Keys) {
+        $value = "$($ports[$brick])"
+        if ($value -notmatch '^\d{1,5}$' -or [int] $value -lt 1024 -or [int] $value -gt 65535) {
+            return "$($Repo.name) : le port « $value » de $brick n'est pas un entier entre 1024 et 65535."
+        }
+    }
+    $null
+}
+
+function Get-RepoPath($Repo, [string] $Root) {
+    $path = if ($Repo.ContainsKey('fullPath')) { $Repo.fullPath } else { Join-Path $Root $Repo.name }
+    [IO.Path]::GetFullPath($path).TrimEnd('\', '/')
+}
+
 function Get-PortUsage {
-    # Ports pris : ceux de repos.yaml, puis ceux des projets -Local (sur le disque, absents de repos.yaml).
+    # Ports pris : ceux de repos.yaml (entrées bien formées), puis ceux des projets -Local, présents sur le disque
+    # dans un dossier qu'aucune entrée de repos.yaml n'occupe.
     param(
         [Parameter(Mandatory)] $Config,
         [string] $Root = (Get-ServicesRoot)
     )
     foreach ($repo in $Config.repos) {
-        if (-not ($repo.ContainsKey('ports') -and $repo.ports)) { continue }
+        if (-not $repo.ContainsKey('ports') -or (Get-PortShapeProblem -Repo $repo)) { continue }
         foreach ($brick in $repo.ports.Keys) {
-            [pscustomobject]@{ Repo = $repo.name; Brick = [string] $brick; Port = [int] $repo.ports[$brick]; Source = 'repos.yaml' }
+            [pscustomobject]@{ Repo = $repo.name; Brick = [string] $brick; Port = [int] "$($repo.ports[$brick])"; Source = 'repos.yaml' }
         }
     }
-    $known = @($Config.repos | ForEach-Object { $_.name })
+    $known = @($Config.repos | ForEach-Object { Get-RepoPath $_ $Root })
     foreach ($dir in Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue) {
-        if ($dir.Name -in $known) { continue }
+        if ($dir.FullName.TrimEnd('\', '/') -in $known) { continue }
         $port = Get-DeclaredFrontPort -Path $dir.FullName
         if ($port) { [pscustomobject]@{ Repo = $dir.Name; Brick = 'front'; Port = $port; Source = 'disque' } }
     }
@@ -203,13 +227,17 @@ function Get-ProjectPorts {
 function New-PortProblem([string] $Level, [string] $Message) { [pscustomobject]@{ Level = $Level; Message = $Message } }
 
 function Test-PortRegistry {
-    # Problèmes du registre des ports : brique inconnue, ports hors de leur bloc, port pris deux fois,
+    # Problèmes du registre des ports : clé ports illisible, brique inconnue, ports hors de leur bloc, port pris deux fois,
     # front qui ne démarre pas sur le port de repos.yaml. Renvoie des objets { Level ; Message }, rien si tout va bien :
     # FAIL pour une erreur du registre, WARN pour un front pas encore passé sur son port.
     param(
         [Parameter(Mandatory)] $Config,
         [string] $Root = (Get-ServicesRoot)
     )
+    foreach ($repo in $Config.repos) {
+        $shape = Get-PortShapeProblem -Repo $repo
+        if ($shape) { New-PortProblem FAIL $shape }
+    }
     $usage = @(Get-PortUsage -Config $Config -Root $Root)
     foreach ($group in $usage | Where-Object Source -eq 'repos.yaml' | Group-Object Repo) {
         $unknown = @($group.Group | Where-Object { $_.Brick -notin $script:PortOffsets.Keys })
@@ -224,8 +252,8 @@ function Test-PortRegistry {
         New-PortProblem FAIL "port $($group.Name) pris plusieurs fois : $(($group.Group | ForEach-Object { "$($_.Repo) ($($_.Brick), $($_.Source))" }) -join ', ')."
     }
     foreach ($repo in $Config.repos) {
-        if (-not ($repo.ContainsKey('ports') -and $repo.ports -and $repo.ports.ContainsKey('front'))) { continue }
-        $path = if ($repo.ContainsKey('fullPath')) { $repo.fullPath } else { Join-Path $Root $repo.name }
+        if (-not $repo.ContainsKey('ports') -or (Get-PortShapeProblem -Repo $repo) -or -not $repo.ports.Contains('front')) { continue }
+        $path = Get-RepoPath $repo $Root
         if (-not (Test-Path -LiteralPath $path -PathType Container)) { continue }
         $declared = Get-DeclaredFrontPort -Path $path
         if ($declared -and $declared -ne [int] $repo.ports.front) {

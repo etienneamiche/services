@@ -73,6 +73,10 @@ if ($refusal) { Stop-NewProject $refusal }
 try { $archi = Resolve-ProjectArchi -Frontend $Frontend -Backend $Backend -Postgres $Postgres.IsPresent -Auth $Auth }
 catch { Stop-NewProject $_.Exception.Message }
 
+# Un registre des ports en erreur pourrait cacher un port pris : on le corrige avant d'en attribuer un.
+$portErrors = @(Test-PortRegistry -Config $config -Root $root | Where-Object Level -eq 'FAIL')
+if ($portErrors) { Stop-NewProject "Registre des ports en erreur (repos.yaml) : $(($portErrors | ForEach-Object Message) -join ' ')" }
+
 $tools = @('git', 'copier', 'pnpm', 'codegraph') + @(if (-not $Local) { 'gh' })
 $missing = @($tools | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) })
 if ($missing) { Stop-NewProject "Outils absents : $($missing -join ', '). Lancer scripts/setup-workstation.ps1." }
