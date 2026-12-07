@@ -6,16 +6,17 @@
 # Livrables de la phase en cours. Chacun est « fait » si son skill existe (harness ou racine),
 # si son dépôt est actif dans repos.yaml, si son tag existe, ou si done: true.
 deliverables:
-  phase: 5
+  phase: 6
   items:
-    - { label: "template-react", done: true }
-    - { label: "Module react du harness, validé sur template-react", done: true }
-    - { label: "Monorepo libs et @marblestudio/ui (designs tech, app, spare et leurs palettes)", done: true }
-    - { label: "Playground de thèmes, en local", done: true }
-    - { label: "new-project.ps1, sans étape d'infra, avec codegraph init", path: scripts/new-project.ps1 }
-    - { label: "launch.ps1, à la racine et dans le projet", path: scripts/launch.ps1 }
-    - { label: "setup-workstation.ps1 : Node 24+ et pnpm 10+ par winget", done: true }
-    - { label: "Options de template-react : api, auth, google, realtime", done: false }
+    - { label: "template-dotnet (Controller → Service → Dal / Clients, test d'architecture, db.ps1)", done: false }
+    - { label: "template-python (module léger, option jobs)", done: false }
+    - { label: "Options postgres (Docker en local, migrations DbUp) et auth", done: false }
+    - { label: "Options de template-react avec backend : api openapi, auth, google", done: false }
+    - { label: "libs : MarbleStudio.Hosting, marblestudio-hosting et l'exécutable de migration, publiés par la CI ; release-lib.ps1", done: false }
+    - { label: "Secrets de dev : sops exec-env par launch.ps1, secret-new.ps1 et secret-set.ps1", done: false }
+    - { label: "setup-workstation.ps1 : csharp-ls", done: false }
+    - { label: "new-project.ps1 : archis de la phase 6 et -Add", done: false }
+    - { label: "CI minimale des apps : images privées sur GHCR à chaque tag", done: false }
 
 # Du travail à la production. Une étape est faite quand sa phase est terminée (✅ dans la roadmap),
 # ou quand son skill existe ; sinon en cours (phase en cours) ou à venir.

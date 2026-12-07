@@ -47,6 +47,7 @@ Le chemin `C:\repo\services` n'est pas obligatoire, mais un chemin court évite 
 
 Deux outils ne s'installent pas par `winget` :
 - **Claude Code** : `irm https://claude.ai/install.ps1 | iex`, puis lancer `claude` et taper `/login`. Le CLI a sa propre connexion, distincte de l'app desktop : si elle expire, recommencer `/login`.
+  Claude Code a sa propre commande `/ship`, qui masque le skill `/ship` du harness. Dans `~/.claude/settings.json`, ajouter `"skillOverrides": { "ship-local": "off" }` : seule la commande intégrée `/ship` est coupée, `/steward` reste.
 - **codegraph** : `irm https://raw.githubusercontent.com/colbymchenry/codegraph/main/install.ps1 | iex`
 
 ## 5. Identité Git

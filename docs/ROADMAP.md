@@ -29,7 +29,7 @@
 | 2 ✅ | Harness cœur, hooks, doctor | 1 |
 | 3 ✅ | Conventions de code | 2 |
 | 4 ✅ | Process de travail : issues, Project, skills | 2, 3 |
-| 5 | `template-react`, `libs/ui`, thèmes, *playground* | 4 |
+| 5 ✅ | `template-react`, `libs/ui`, thèmes, *playground* | 4 |
 | 6 | `template-dotnet`, `template-python`, secrets de dev | 5 |
 | 7 | `template-game-multi` | 6 |
 | 8 | Mises à jour et propagation | 6 |
@@ -216,7 +216,7 @@ Release **v0.3.0**.
 
 ---
 
-## Phase 5 — React, `libs/ui`, thèmes et *playground*
+## Phase 5 — React, `libs/ui`, thèmes et *playground* ✅
 
 **Objectif.** Le premier vrai projet, de la création au lancement en local.
 
@@ -236,6 +236,23 @@ Release **v0.3.0**.
 - Le sélecteur de palette et de mode, fourni par `@marblestudio/ui` pour l'en-tête des apps (cadrage §11), est **reporté** pour clore la phase sans attendre ce composant : il ne fait pas partie du critère de sortie, et sa phase reste à fixer ([#34](https://github.com/etienneamiche/services/issues/34) en garde le suivi).
 - Le projet généré est **`demo-stack`**, dépôt privé : il deviendra l'app de test de H1 en phase 6.
 
+**Bilan (2026-12-06)**
+- **`libs`** ([libs#2](https://github.com/etienneamiche/libs/pull/2) à [libs#15](https://github.com/etienneamiche/libs/pull/15)) : l'espace pnpm `node/` et `@marblestudio/ui`, avec les composants shadcn communs, le `FeedbackButton` indisponible tant que `feedback` n'existe pas, les formulaires (`Form` sur react-hook-form, `Select`, `Checkbox`, `RadioGroup`, `Switch`) et trois designs : `tech` (angles coupés, mono en majuscules, six palettes), `app` (doux et éditorial, quatre palettes) et `spare` (le shadcn standard, qui importe une palette par `pnpm import:palette`). Un test vérifie les contrastes de chaque palette. Le *playground* change de thème, de palette et de mode en local. Chaque design a été relu avec le skill `impeccable` avant sa PR.
+- **`template-react` [v0.1.0](https://github.com/etienneamiche/template-react/releases/tag/v0.1.0)** : le socle « React seul » (TanStack Router, i18n, `/config.js` validé par zod, react-hook-form + zod, Vitest, Playwright et axe), la question `theme`, et les questions cachées `has_backend`, `api` et `auth`, qui refusent ce qui arrive en phase 6. `@marblestudio/ui` s'installe en copie locale injectée jusqu'à sa publication : un lien chargeait le React de `libs` et cassait les hooks dans Vitest.
+- **Harness [v0.6.0](https://github.com/etienneamiche/harness/releases/tag/v0.6.0)** : le module `react` contrôle `frontend/` et `node/` à chaque fin de tour (Biome, `typecheck`), et pose `scripts/launch.ps1`, construit depuis les modules. Installé dans `libs` et `template-react`.
+- **Dans `services`** : `setup-workstation.ps1` installe Node 24+ et pnpm 10+ ([services#27](https://github.com/etienneamiche/services/pull/27)) ; `new-project.ps1` et `launch.ps1` ([services#32](https://github.com/etienneamiche/services/pull/32)).
+- **Critère de sortie** : `demo-stack` a été généré par `new-project.ps1` (dépôt privé, `develop` par défaut, labels, Project, `repos.yaml`), passe le doctor avec ses autotests, et `launch.ps1 demo-stack` le sert avec le thème `app`. La page `/demo` (prévue d'abord : la version dans le pied de page) y a été développée en session interactive, de `/idea` à la fusion par `git-ops` après une revue `auditor` ([demo-stack#2](https://github.com/etienneamiche/demo-stack/pull/2)).
+- **Réserves** :
+  - `/review` n'a pas tourné pendant la feature de `demo-stack` : `/feature` devait le lancer avant de rendre la main, et la session qui l'a menée n'est plus là pour dire pourquoi ;
+  - le projet généré n'a ni `scripts/test.ps1` ni `scripts/lint.ps1`, que les conventions annoncent : `/ship` a donné les commandes `pnpm` à la place. Ces fichiers communs arrivent avec ceux de la phase 6 ;
+  - le premier commit de `/ship` a été refusé par `git-guard` : `git-ops` avait créé le fichier du message dans la même commande que le commit, et le hook, qui lit ce fichier avant l'exécution, l'a trouvé vide. Le commit est passé en deux appels ;
+  - le sélecteur de palette et de mode est reporté ([#34](https://github.com/etienneamiche/services/issues/34)) ;
+  - `template-react` n'a que `api: none` et `auth: none` : `api: openapi`, `auth` (`forward-auth`, `oidc`) et `google` passent en phase 6, avec le premier backend ; `realtime` (SignalR) passe en phase 7, avec le serveur du jeu multijoueur.
+- **Leçons** :
+  - Claude Code a désormais un `/ship` intégré, qui masque celui du harness. `"skillOverrides": { "ship-local": "off" }` dans `~/.claude/settings.json` le désactive, sans toucher à `/steward` ; un nouveau poste doit le recevoir ;
+  - Biome 2.6 formate aussi le YAML, et Copier écrit entre guillemets simples un `_commit` fait de chiffres : le fichier de réponses de Copier est exclu du format ([template-react#4](https://github.com/etienneamiche/template-react/pull/4)) ;
+  - une condition `-Skip` de Pester se calcule à la découverte des tests, jamais depuis une variable posée dans `BeforeAll` : sinon les tests disparaissent sans erreur ([harness#93](https://github.com/etienneamiche/harness/pull/93)).
+
 ---
 
 ## Phase 6 — .NET, Python et secrets de dev
@@ -243,6 +260,7 @@ Release **v0.3.0**.
 **Livrables**
 - `template-dotnet` (Controller → Service → Dal / Clients, test d'architecture, `scripts/db.ps1` pour `db-ops`) et `template-python` (module léger, option `jobs`).
 - Les options `postgres` (Docker en local, migrations DbUp) et `auth`, avec auth désactivée en local.
+- Les options de `template-react` qui demandent un backend : `api: openapi` (client Orval et TanStack Query, généré depuis la spécification OpenAPI du back), `auth` (`forward-auth`, `oidc`) et `google`.
 - **Dans `libs`** : `MarbleStudio.Hosting` et `marblestudio-hosting` (logs, OpenTelemetry, Problem Details, sondes, validation, authentification, `ICurrentUser`, permissions, impersonation, `ServiceResult<T>`), et l'**exécutable de migration DbUp** (image commune). **Publiés par la CI de `libs`**, avancée de la phase 10 : les paquets sur **npm, nuget.org et PyPI** en *trusted publishing* (cadrage §14), l'image de migration sur GHCR, rendue publique. Ces registres se lisent sans jeton : ni la CI des apps ni le profil `dev` n'ont besoin d'un secret pour les installer. `release-lib.ps1` (cadrage §14) tague un paquet, et la CI le publie. La portée npm `@marblestudio` se réserve avant la première publication, et le préfixe NuGet `MarbleStudio` se demande à nuget.org, qui peut le refuser. Si le *trusted publishing* d'un registre exige un paquet qui existe déjà, sa première version se publie à la main.
 - **Les secrets de dev** : `homelab/secrets/dev/<app>.sops.yaml`, injectés par `launch.ps1` via `sops exec-env`. Les scripts `secret-new.ps1` (valeur générée, jamais affichée, utilisable par un agent) et `secret-set.ps1` (saisie masquée par toi).
 - `setup-workstation.ps1` : outil `csharp-ls` (pour le plugin `csharp-lsp`).
@@ -250,7 +268,8 @@ Release **v0.3.0**.
 - **Une CI minimale des apps**, avancée de la phase 10. Comme tout fichier commun à la racine d'une app, son workflow vient du harness (cadrage §3). À chaque tag, il construit les images de l'app (front, back, migration) et les pousse, privées, sur GHCR. Il installe les paquets de `libs` depuis npm et nuget.org, sans jeton, et pousse avec le `GITHUB_TOKEN` du workflow (`permissions` : `contents: read` et `packages: write`). Ni tests, ni GitVersion, ni PR dans `homelab` : ils restent en phase 10.
 
 **Tests et critère de sortie.**
-- Les combinaisons « .NET seul », « .NET + React + BDD », « … + auth » et « Python + React (jobs) » sont générées, lancées et passent le doctor.
+- Les combinaisons « .NET seul », « .NET + React + BDD », « … + auth » et « Python + React (jobs) » sont générées, lancées et passent le doctor. Les fronts avec backend sont générés avec `api: openapi`, et leur client, généré depuis la spécification OpenAPI du back, appelle l'API en local.
+- `google` est généré et compile avec `auth: oidc` ; la connexion Google réelle s'éprouve avec Authentik, en phase 11.
 - **`analyzers.globalconfig` tourne sur du vrai code.**
 - **Aucun fichier de secret en clair** n'apparaît sur le disque pendant leur exécution.
 - Un agent crée un secret par `secret-new.ps1` sans que sa valeur apparaisse dans la conversation.
@@ -267,6 +286,8 @@ Release **v0.3.0**.
 - joueurs invités, et connexion Authentik en option ;
 - sauvegardes de partie versionnées (option `postgres`) ;
 - client React avec rendu DOM + CSS, et contrats générés depuis le C#.
+
+Dans `template-react` : l'option `realtime` (`signalr`), un client SignalR typé, pour les apps comme pour le jeu.
 
 **Critère de sortie.**
 - Deux navigateurs jouent ensemble en local.
@@ -342,6 +363,7 @@ Release **v0.3.0**.
 **Critère de sortie**
 - Un projet démarré par `/start-project` tourne sur le cluster.
 - Un signalement envoyé depuis cette app crée une issue expurgée sur son dépôt.
+- Une app générée avec `auth: oidc` et `google` connecte un utilisateur par Google, via Authentik sur le cluster.
 
 ---
 
