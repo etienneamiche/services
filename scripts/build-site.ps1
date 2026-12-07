@@ -678,7 +678,8 @@ Out-Html '</table></div></section>'
 Out-Html '<section id="depots"><h2>Dépôts</h2>'
 Out-Html "<p class=""muted"">Source : <a href=""$(Get-FileLink (Join-Path $root 'repos.yaml'))"">repos.yaml</a>.</p><div class=""table""><table><tr><th>Dépôt</th><th>Type</th><th>Visibilité</th><th>État</th><th>Local</th></tr>"
 foreach ($r in $repos) {
-    $state = if ($r.Status -eq 'active') { Get-Badge 'done' } else { "$(Get-Badge 'todo') <span class=""muted"">phase $($r.Phase)</span>" }
+    $phaseNote = if ($r.Phase) { " <span class=""muted"">phase $($r.Phase)</span>" } else { '' }
+    $state = if ($r.Status -eq 'active') { Get-Badge 'done' } else { "$(Get-Badge 'todo')$phaseNote" }
     $gh = if ($r.Status -eq 'active') { "<a href=""https://github.com/$owner/$($r.Name)"">$(Enc $r.Name)</a>" } else { Enc $r.Name }
     $local = if ($r.Local) { "<a href=""$(Get-FileLink $r.Path)"">$(Enc $r.Path)</a> <code>$(Enc $r.Branch)</code>" } else { '<span class="muted">—</span>' }
     Out-Html "<tr><td>$gh</td><td>$(Enc $r.Kind)</td><td>$(Enc $r.Visibility)</td><td>$state</td><td>$local</td></tr>"
