@@ -81,6 +81,137 @@ Describe 'Format-RepoEntry' {
         $repo.archi.backend | Should -Be 'none'
         $repo.archi.postgres | Should -BeFalse
         $repo.archi.auth | Should -Be 'none'
+        $repo.ContainsKey('ports') | Should -BeFalse
+    }
+
+    It 'ajoute les ports de l''app, relus par repos.yaml' {
+        Import-Module powershell-yaml
+        $archi = Resolve-ProjectArchi
+        $entry = Format-RepoEntry -Name 'carnet' -Theme 'app' -Archi $archi -Ports (Get-ProjectPorts -Block 5230 -Archi $archi)
+        $repo = ("repos:`n$entry`n" | ConvertFrom-Yaml).repos[0]
+        $repo.ports.front | Should -Be 5230
+        $repo.ports.Count | Should -Be 1
+    }
+}
+
+Describe 'Ports locaux' {
+    BeforeAll {
+        function New-App([string] $Root, [string] $Name, [int] $Port) {
+            New-Item -ItemType Directory -Force (Join-Path $Root $Name 'frontend') | Out-Null
+            Set-Content (Join-Path $Root $Name 'frontend' '.copier-answers.react.yml') "_commit: v0.1.0`nport: $Port`nproject_name: $Name"
+        }
+    }
+
+    Context 'Get-ProjectPorts' {
+        It 'donne front +0, back +1, db +2, pour les seules briques présentes' {
+            $ports = Get-ProjectPorts -Block 5210 -Archi @{ Frontend = 'react'; Backend = 'dotnet'; Postgres = $true }
+            @($ports.Keys) | Should -Be @('front', 'back', 'db')
+            @($ports.Values) | Should -Be @(5210, 5211, 5212)
+            @((Get-ProjectPorts -Block 5210 -Archi @{ Frontend = 'none'; Backend = 'python'; Postgres = $false }).Keys) | Should -Be @('back')
+        }
+    }
+
+    Context 'Get-DeclaredFrontPort' {
+        It 'lit la réponse port de template-react' {
+            $root = Join-Path $TestDrive 'declared'
+            New-App $root 'app' 5220
+            Get-DeclaredFrontPort -Path (Join-Path $root 'app') | Should -Be 5220
+        }
+
+        It 'lit le server.port du playground de libs, 5173 quand Vite le laisse par défaut' {
+            $vite = Join-Path $TestDrive 'libs' 'node' 'playground' 'vite.config.ts'
+            New-Item -ItemType Directory -Force (Split-Path $vite) | Out-Null
+            Set-Content $vite "export default defineConfig({`n  plugins: [react()],`n});"
+            Get-DeclaredFrontPort -Path (Join-Path $TestDrive 'libs') | Should -Be 5173
+            Set-Content $vite "export default defineConfig({`n  server: { port: 5200, strictPort: true },`n});"
+            Get-DeclaredFrontPort -Path (Join-Path $TestDrive 'libs') | Should -Be 5200
+        }
+
+        It 'ne trouve rien dans un dossier sans front' {
+            Get-DeclaredFrontPort -Path $TestDrive | Should -BeNullOrEmpty
+        }
+    }
+
+    Context 'Get-NextPortBlock' {
+        It 'prend 5200 quand rien n''est pris' {
+            $root = Join-Path $TestDrive 'vide'
+            New-Item -ItemType Directory -Force $root | Out-Null
+            Get-NextPortBlock -Config @{ repos = @(@{ name = 'harness' }) } -Root $root | Should -Be 5200
+        }
+
+        It 'prend le premier bloc libre, trous compris, en comptant les projets -Local' {
+            $root = Join-Path $TestDrive 'pris'
+            New-App $root 'essai' 5221
+            $config = @{ repos = @(
+                    @{ name = 'libs'; ports = @{ front = 5200 } }
+                    @{ name = 'demo'; ports = @{ front = 5230; back = 5231 } }
+                )
+            }
+            Get-NextPortBlock -Config $config -Root $root | Should -Be 5210
+            $config.repos += @{ name = 'autre'; ports = @{ db = 5212 } }
+            Get-NextPortBlock -Config $config -Root $root | Should -Be 5240
+        }
+
+        It 'ne compte pas deux fois un dépôt dont le dossier diffère du nom' {
+            $root = Join-Path $TestDrive 'chemin'
+            New-App $root 'xdir' 5220
+            $config = @{ repos = @(@{ name = 'x'; ports = @{ front = 5220 }; fullPath = (Join-Path $root 'xdir') }) }
+            @(Get-PortUsage -Config $config -Root $root).Count | Should -Be 1
+            Test-PortRegistry -Config $config -Root $root | Should -BeNullOrEmpty
+        }
+
+        It 'ignore une entrée mal formée sans planter' {
+            $root = Join-Path $TestDrive 'vide'
+            $config = @{ repos = @(@{ name = 'casse'; ports = 5200 }, @{ name = 'bon'; ports = @{ front = 5200 } }) }
+            Get-NextPortBlock -Config $config -Root $root | Should -Be 5210
+        }
+    }
+
+    Context 'Test-PortRegistry' {
+        BeforeAll {
+            $root = Join-Path $TestDrive 'registre'
+            New-App $root 'bon' 5210
+            New-App $root 'decale' 5173
+        }
+
+        It 'ne signale rien quand les blocs et les fronts concordent' {
+            $config = @{ repos = @(@{ name = 'bon'; ports = @{ front = 5210; back = 5211 }; fullPath = (Join-Path $root 'bon') }) }
+            Test-PortRegistry -Config $config -Root $root | Should -BeNullOrEmpty
+        }
+
+        It 'refuse un doublon' {
+            $config = @{ repos = @(
+                    @{ name = 'bon'; ports = @{ front = 5210 }; fullPath = (Join-Path $root 'bon') }
+                    @{ name = 'copie'; ports = @{ front = 5210 } }
+                )
+            }
+            $problem = Test-PortRegistry -Config $config -Root $root
+            $problem.Level | Should -Be 'FAIL'
+            $problem.Message | Should -BeLike '*port 5210 pris plusieurs fois : bon (front, repos.yaml), copie (front, repos.yaml)*'
+        }
+
+        It 'signale un front qui ne démarre pas sur son port' {
+            $config = @{ repos = @(@{ name = 'decale'; ports = @{ front = 5220 }; fullPath = (Join-Path $root 'decale') }) }
+            $problem = Test-PortRegistry -Config $config -Root $root
+            $problem.Level | Should -Be 'WARN'
+            $problem.Message | Should -BeLike '*decale : le front démarre sur 5173, repos.yaml lui donne 5220*'
+        }
+
+        It 'signale <Why>' -ForEach @(
+            @{ Why = 'un port hors de son décalage'; Ports = @{ front = 5240; back = 5245 }; Message = '*hors d''un bloc*' }
+            @{ Why = 'un bloc non aligné'; Ports = @{ front = 5205 }; Message = '*hors d''un bloc*' }
+            @{ Why = 'un port sous 5200'; Ports = @{ front = 5190 }; Message = '*hors d''un bloc*' }
+            @{ Why = 'une brique inconnue'; Ports = @{ redis = 5213 }; Message = '*brique « redis » inconnue*' }
+            @{ Why = 'des ports en scalaire'; Ports = 5200; Message = '*ports doit être une table*' }
+            @{ Why = 'des ports en liste'; Ports = @(5200); Message = '*ports doit être une table*' }
+            @{ Why = 'une table vide'; Ports = @{}; Message = '*ports doit être une table*' }
+            @{ Why = 'un port non numérique'; Ports = @{ front = '52OO' }; Message = '*« 52OO » de front n''est pas un entier*' }
+            @{ Why = 'un port en liste'; Ports = @{ front = @(5230) }; Message = '*« 5230 » de front n''est pas un entier*' }
+            @{ Why = 'un port au-delà de 65535'; Ports = @{ front = 70000 }; Message = '*« 70000 » de front n''est pas un entier*' }
+        ) {
+            $config = @{ repos = @(@{ name = 'x'; ports = $Ports }) }
+            (Test-PortRegistry -Config $config -Root $root).Message | Should -BeLike $Message
+        }
     }
 }
 

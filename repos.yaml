@@ -1,6 +1,8 @@
 # Source de vérité de l'écosystème (cadrage §2).
 # status: active  → cloné et tenu à jour par scripts/pull-all.ps1
 # status: planned → pas encore créé sur GitHub, ignoré par les scripts
+# ports           → ports locaux, un bloc de 10 par app à partir de 5200 (front +0, back +1, db +2),
+#                   attribué par scripts/new-project.ps1 (cadrage §3) ; jamais choisi à la main
 owner: etienneamiche
 
 repos:
@@ -39,6 +41,7 @@ repos:
     kind: libs
     visibility: public
     status: active         # phase 5
+    ports: { front: 5200 } # playground
 
   - name: template-dotnet
     kind: template
@@ -71,3 +74,4 @@ repos:
     status: active
     theme: app
     archi: { frontend: react, backend: none, postgres: false, auth: none }
+    ports: { front: 5210 }

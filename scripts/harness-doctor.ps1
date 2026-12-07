@@ -6,7 +6,7 @@
 .DESCRIPTION
     Trois niveaux (cadrage §18) :
       - poste  : setup-workstation.ps1 -Check (profil admin si une clé age existe) ;
-      - racine : liste blanche du .gitignore, repos.yaml cohérent avec GitHub, dépôts clonés ;
+      - racine : liste blanche du .gitignore, repos.yaml cohérent avec GitHub, dépôts clonés, ports locaux ;
       - dépôts : le doctor de chaque dépôt qui a le harness (.harness/tools/doctor.ps1).
 
 .PARAMETER Fix
@@ -63,6 +63,11 @@ foreach ($repo in $config.repos | Where-Object { $_.status -eq 'active' }) {
     $dirty = @(git -C $repo.fullPath status --porcelain).Count
     Add-Result 'racine' $name ($dirty ? 'WARN' : 'OK') ($dirty ? "$dirty fichier(s) modifié(s)" : 'cloné, propre')
 }
+
+# Ports locaux : un port par brique, jamais deux fois le même (cadrage §3).
+$portProblems = @(Test-PortRegistry -Config $config -Root $root)
+if (-not $portProblems) { Add-Result 'racine' 'ports locaux' 'OK' "$(@(Get-PortUsage -Config $config -Root $root).Count) port(s), sans doublon" }
+foreach ($p in $portProblems) { Add-Result 'racine' 'ports locaux' $p.Level $p.Message }
 
 # --- Dépôts équipés du harness ----------------------------------------------------
 foreach ($repo in $config.repos | Where-Object { $_.status -eq 'active' }) {

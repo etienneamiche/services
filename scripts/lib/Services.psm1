@@ -111,16 +111,156 @@ function Format-RepoEntry {
     param(
         [Parameter(Mandatory)] [string] $Name,
         [Parameter(Mandatory)] [string] $Theme,
-        [Parameter(Mandatory)] $Archi
+        [Parameter(Mandatory)] $Archi,
+        [System.Collections.IDictionary] $Ports
     )
-    @(
+    $lines = @(
         "  - name: $Name"
         '    kind: app'
         '    visibility: private'
         '    status: active'
         "    theme: $Theme"
         "    archi: { frontend: $($Archi.Frontend), backend: $($Archi.Backend), postgres: $($Archi.Postgres.ToString().ToLower()), auth: $($Archi.Auth) }"
-    ) -join "`n"
+    )
+    if ($Ports -and $Ports.Count) {
+        $lines += "    ports: { $(($Ports.Keys | ForEach-Object { "${_}: $($Ports[$_])" }) -join ', ') }"
+    }
+    $lines -join "`n"
+}
+
+# --- Ports locaux (cadrage §3) ----------------------------------------------------------
+
+# Chaque app reçoit un bloc de 10 ports à partir de 5200, un port par brique à un décalage fixe ;
+# le reste du bloc est en réserve. Le bloc est écrit dans repos.yaml (clé ports) par new-project.ps1.
+$script:PortBase = 5200
+$script:PortBlockSize = 10
+$script:PortOffsets = [ordered]@{ front = 0; back = 1; db = 2 }
+
+function Get-DeclaredFrontPort {
+    # Port du serveur de développement que le dossier d'une app déclare, ou $null s'il n'a pas de front connu :
+    # la réponse port de template-react, sinon le server.port du playground de libs (5173 si Vite le laisse par défaut).
+    param([Parameter(Mandatory)] [string] $Path)
+    $answers = Join-Path $Path 'frontend' '.copier-answers.react.yml'
+    if (Test-Path -LiteralPath $answers -PathType Leaf) {
+        $m = Select-String -LiteralPath $answers -Pattern '^port:\s*(\d+)\s*$' | Select-Object -First 1
+        if ($m) { return [int] $m.Matches[0].Groups[1].Value }
+    }
+    $vite = Join-Path $Path 'node' 'playground' 'vite.config.ts'
+    if (Test-Path -LiteralPath $vite -PathType Leaf) {
+        $text = Get-Content -LiteralPath $vite -Raw
+        if ($text -match 'server:\s*\{[^}]*\bport:\s*(\d+)') { return [int] $Matches[1] }
+        return 5173
+    }
+    $null
+}
+
+function Get-PortShapeProblem {
+    # Raison pour laquelle la clé ports d'une entrée de repos.yaml est illisible, ou $null si elle est absente ou bien formée :
+    # une table de briques vers des ports entiers entre 1024 et 65535.
+    param([Parameter(Mandatory)] $Repo)
+    if (-not $Repo.ContainsKey('ports')) { return $null }
+    $ports = $Repo.ports
+    if ($ports -isnot [System.Collections.IDictionary] -or -not $ports.Count) {
+        return "$($Repo.name) : ports doit être une table de briques, par exemple { front: 5210 }."
+    }
+    foreach ($brick in $ports.Keys) {
+        $raw = $ports[$brick]
+        $value = "$raw"
+        if (($raw -is [System.Collections.IEnumerable] -and $raw -isnot [string]) -or $value -notmatch '^\d{1,5}$' -or [int] $value -lt 1024 -or [int] $value -gt 65535) {
+            return "$($Repo.name) : le port « $value » de $brick n'est pas un entier entre 1024 et 65535."
+        }
+    }
+    $null
+}
+
+function Get-RepoPath($Repo, [string] $Root) {
+    $path = if ($Repo.ContainsKey('fullPath')) { $Repo.fullPath } else { Join-Path $Root $Repo.name }
+    [IO.Path]::GetFullPath($path).TrimEnd('\', '/')
+}
+
+function Get-PortUsage {
+    # Ports pris : ceux de repos.yaml (entrées bien formées), puis ceux des projets -Local, présents sur le disque
+    # dans un dossier qu'aucune entrée de repos.yaml n'occupe.
+    param(
+        [Parameter(Mandatory)] $Config,
+        [string] $Root = (Get-ServicesRoot)
+    )
+    foreach ($repo in $Config.repos) {
+        if (-not $repo.ContainsKey('ports') -or (Get-PortShapeProblem -Repo $repo)) { continue }
+        foreach ($brick in $repo.ports.Keys) {
+            [pscustomobject]@{ Repo = $repo.name; Brick = [string] $brick; Port = [int] "$($repo.ports[$brick])"; Source = 'repos.yaml' }
+        }
+    }
+    $known = @($Config.repos | ForEach-Object { Get-RepoPath $_ $Root })
+    foreach ($dir in Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue) {
+        if ($dir.FullName.TrimEnd('\', '/') -in $known) { continue }
+        $port = Get-DeclaredFrontPort -Path $dir.FullName
+        if ($port) { [pscustomobject]@{ Repo = $dir.Name; Brick = 'front'; Port = $port; Source = 'disque' } }
+    }
+}
+
+function Get-NextPortBlock {
+    # Premier port du premier bloc libre à partir de 5200.
+    param(
+        [Parameter(Mandatory)] $Config,
+        [string] $Root = (Get-ServicesRoot)
+    )
+    $used = @(Get-PortUsage -Config $Config -Root $Root | Where-Object Port -ge $script:PortBase |
+            ForEach-Object { [math]::Floor(($_.Port - $script:PortBase) / $script:PortBlockSize) })
+    $k = 0
+    while ($used -contains $k) { $k++ }
+    $script:PortBase + $k * $script:PortBlockSize
+}
+
+function Get-ProjectPorts {
+    # Ports des briques présentes dans l'archi, à leur décalage dans le bloc.
+    param(
+        [Parameter(Mandatory)] [int] $Block,
+        [Parameter(Mandatory)] $Archi
+    )
+    $ports = [ordered]@{}
+    if ($Archi.Frontend -ne 'none') { $ports.front = $Block + $script:PortOffsets.front }
+    if ($Archi.Backend -ne 'none') { $ports.back = $Block + $script:PortOffsets.back }
+    if ($Archi.Postgres) { $ports.db = $Block + $script:PortOffsets.db }
+    $ports
+}
+
+function New-PortProblem([string] $Level, [string] $Message) { [pscustomobject]@{ Level = $Level; Message = $Message } }
+
+function Test-PortRegistry {
+    # Problèmes du registre des ports : clé ports illisible, brique inconnue, ports hors de leur bloc, port pris deux fois,
+    # front qui ne démarre pas sur le port de repos.yaml. Renvoie des objets { Level ; Message }, rien si tout va bien :
+    # FAIL pour une erreur du registre, WARN pour un front pas encore passé sur son port.
+    param(
+        [Parameter(Mandatory)] $Config,
+        [string] $Root = (Get-ServicesRoot)
+    )
+    foreach ($repo in $Config.repos) {
+        $shape = Get-PortShapeProblem -Repo $repo
+        if ($shape) { New-PortProblem FAIL $shape }
+    }
+    $usage = @(Get-PortUsage -Config $Config -Root $Root)
+    foreach ($group in $usage | Where-Object Source -eq 'repos.yaml' | Group-Object Repo) {
+        $unknown = @($group.Group | Where-Object { $_.Brick -notin $script:PortOffsets.Keys })
+        foreach ($u in $unknown) { New-PortProblem FAIL "$($group.Name) : brique « $($u.Brick) » inconnue (briques : $($script:PortOffsets.Keys -join ', '))." }
+        if ($unknown) { continue }
+        $bases = @($group.Group | ForEach-Object { $_.Port - $script:PortOffsets[$_.Brick] } | Select-Object -Unique)
+        if ($bases.Count -ne 1 -or $bases[0] -lt $script:PortBase -or ($bases[0] - $script:PortBase) % $script:PortBlockSize) {
+            New-PortProblem FAIL "$($group.Name) : ports $(($group.Group | ForEach-Object { "$($_.Brick) $($_.Port)" }) -join ', ') hors d'un bloc de $($script:PortBlockSize) à partir de $($script:PortBase) (front +0, back +1, db +2)."
+        }
+    }
+    foreach ($group in $usage | Group-Object Port | Where-Object Count -gt 1) {
+        New-PortProblem FAIL "port $($group.Name) pris plusieurs fois : $(($group.Group | ForEach-Object { "$($_.Repo) ($($_.Brick), $($_.Source))" }) -join ', ')."
+    }
+    foreach ($repo in $Config.repos) {
+        if (-not $repo.ContainsKey('ports') -or (Get-PortShapeProblem -Repo $repo) -or -not $repo.ports.Contains('front')) { continue }
+        $path = Get-RepoPath $repo $Root
+        if (-not (Test-Path -LiteralPath $path -PathType Container)) { continue }
+        $declared = Get-DeclaredFrontPort -Path $path
+        if ($declared -and $declared -ne [int] $repo.ports.front) {
+            New-PortProblem WARN "$($repo.name) : le front démarre sur $declared, repos.yaml lui donne $($repo.ports.front)."
+        }
+    }
 }
 
 function Resolve-LaunchScript {
@@ -153,4 +293,5 @@ function Resolve-LaunchScript {
 }
 
 Export-ModuleMember -Function Get-ServicesRoot, Read-ReposConfig, Update-SessionPath, Get-ToolVersion, Get-UpgradeHint,
-    Test-ProjectName, Resolve-ProjectArchi, Format-RepoEntry, Resolve-LaunchScript
+    Test-ProjectName, Resolve-ProjectArchi, Format-RepoEntry, Resolve-LaunchScript,
+    Get-DeclaredFrontPort, Get-PortUsage, Get-NextPortBlock, Get-ProjectPorts, Test-PortRegistry

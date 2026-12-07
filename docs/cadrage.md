@@ -117,6 +117,7 @@ Copier ne compose pas plusieurs templates de lui-même. C'est `new-project.ps1` 
 - **Le harness ne connaît que ses `modules`.** `new-project.ps1` les déduit de `archi` (`frontend: react` → `react`, `backend: dotnet` → `dotnet`…). Le harness ne lit pas `archi`.
 - **Les briques se parlent par des questions cachées** (`when: false`) de chaque template : `has_frontend`, `has_backend`, `api` (`openapi` · `none`), `auth`, les ports. Par exemple, front + back donne `api: openapi` et un client généré côté React, et front seul donne `api: none`.
 - **Chaque fichier a un seul propriétaire.** Un template n'écrit que dans son dossier. Les fichiers communs à la racine (`scripts/launch.ps1`, `scripts/test.ps1`, CI, `.gitignore`) viennent du harness, qui les construit à partir des `module.json` des modules présents. Postgres est une option de `template-dotnet` : son `docker-compose` vit dans `backend/`, et le module `dotnet` le démarre au lancement.
+- **Les ports locaux viennent d'un registre**, la clé `ports` de chaque app dans `repos.yaml`. Chaque app reçoit un bloc de 10 ports à partir de 5200 : `front` au premier, `back` au deuxième, `db` (le Postgres de Docker) au troisième, le reste en réserve. `new-project.ps1` prend le premier bloc libre, en comptant les projets `-Local` présents sur le disque, et passe ses ports aux templates. Ni l'utilisateur ni un agent ne choisissent un port. Le doctor racine signale un port pris deux fois, un bloc mal formé, ou un front qui ne démarre pas sur son port. Les domaines et l'exposition d'une app déployée sont dans le dépôt privé `homelab` (tableau « Apps » de `docs/adressage.md`) ; la page d'état locale réunit les deux.
 - **Une brique s'ajoute après coup** : `new-project.ps1 -Add <brique>` applique le template dans son dossier, met à jour les `modules` du harness (`copier update --data`) et le bloc `archi`. Passer de « .NET seul » à « .NET + React » ne crée pas de nouveau projet. Ce mode arrive en phase 6, avec le deuxième template. Dès la phase 5, `template-react` a ses questions cachées.
 - **Chaque archi de la liste est testée** : générée, lancée, et validée par le doctor (critères des phases 5 et 6, puis la CI de `harness` en phase 10).
 
@@ -345,7 +346,7 @@ Le projet est **défini avant d'être créé**. Les brouillons vivent dans `serv
 | 4. Définition de l'infra | `architect`, à partir du catalogue, puis ta validation | **Propositions** : cluster (selon `rules.md`), exposition, mode d'auth, base, stockage, sauvegardes, *requests*/*limits*, secrets nécessaires, **impact sur le budget RAM** du cluster → `docs/INFRA.md` |
 | 5. Socle | `new-project.ps1` | Dépôt GitHub, branches `main`/`develop`, templates selon l'archi retenue, `codegraph init`, labels, ajout au Project, entrée dans `repos.yaml`, brouillons déplacés dans `docs/` |
 | 6. Issues | `git-ops` (haiku) | Une issue par feature, un milestone par version, ajout au Project, **liens `#n` réécrits dans `ROADMAP.md`** |
-| 7. PR infra | `git-ops` | Dans `homelab`, tout ce que décrit `INFRA.md` : `config.yaml` de l'app, *blueprint* Authentik, base CNPG, secrets SOPS à remplir |
+| 7. PR infra | `git-ops` | Dans `homelab`, tout ce que décrit `INFRA.md` : `config.yaml` de l'app, *blueprint* Authentik, base CNPG, secrets SOPS à remplir, et la ligne de l'app dans le tableau « Apps » de `docs/adressage.md` (§3) |
 | 8. v0 | CI + toi | Squelette tagué `v0.1.0`, image sur GHCR, PR de version dans `homelab`. **Tu fusionnes, ArgoCD déploie** |
 
 ⚠️ Tant que la plateforme k3s/ArgoCD de H1 (la plateforme du homelab) n'existe pas, l'étape 8 s'arrête à la PR ouverte dans `homelab`.
@@ -474,9 +475,9 @@ Objectif : mettre aux normes un site développé à côté, **sans tout refaire*
 | `add-workstation-key.ps1` | Ajoute la clé publique d'un poste dans `homelab/.sops.yaml`, puis lance `sops updatekeys`. Il y a ainsi plusieurs clés, une par poste |
 | `pull-all.ps1` | Clone les dépôts manquants et fait un `pull --ff-only` partout. Signale les dépôts modifiés ou en avance |
 | `github-setup.ps1` | Idempotent. Pose les labels communs sur chaque dépôt actif et le ruleset de `main` sur `harness`, les templates et `libs`, et crée le GitHub Project unique avec ses colonnes (§7) |
-| `new-project.ps1` | Étape 5 de `/start-project` (le socle, §9). Refuse une archi absente de la liste (§3). Lance aussi **`codegraph init`** |
+| `new-project.ps1` | Étape 5 de `/start-project` (le socle, §9). Refuse une archi absente de la liste (§3). Attribue le bloc de ports suivant (§3). Lance aussi **`codegraph init`** |
 | `launch.ps1 <app>` | Délègue au `scripts/launch.ps1` de l'app : Postgres (Docker), `dotnet watch`, `uv run`, `vite`. Auth désactivée en local tant qu'Authentik n'existe pas |
-| `harness-doctor.ps1` | Diagnostic complet du poste, de la racine et de chaque dépôt, avec autotests des hooks (§18) |
+| `harness-doctor.ps1` | Diagnostic complet du poste, de la racine (ports locaux compris) et de chaque dépôt, avec autotests des hooks (§18) |
 | `build-catalog.ps1` | Régénère le catalogue de l'architecte (§5) |
 | `harness-status.ps1` | Tableau des versions (harness et templates) de chaque dépôt, comparées aux derniers tags |
 | `harness-sync.ps1` / `template-sync.ps1` | Propagation (§8) |
@@ -559,7 +560,7 @@ Une seule commande répond à « est-ce que tout est en place et fonctionne ? »
 | Niveau | Vérifications |
 |---|---|
 | **Poste** | Outils présents et à la version minimale : `pwsh` 7, `git`, `gh`, `uv`, `copier`, `sops`, `age`, `gitleaks`, `codegraph`, `docker`, `dotnet`, `node`, `pnpm`, `kubectl`, `tofu`, les outils du lint d'infra (`tflint`, `kubeconform`, `yamllint`, `ansible-lint` dans WSL) et Claude Code. Authentification `gh` avec les bons droits (`repo`, `project`), en SSH. **CLI `claude` connecté** (sa connexion est distincte de l'app desktop et peut expirer). Clé age présente et déclarée dans `homelab/.sops.yaml` |
-| **Racine `services`** | La liste blanche du `.gitignore` est intacte et aucun sous-dépôt n'est suivi. `repos.yaml` est cohérent avec GitHub : dépôts existants, visibilité attendue. Tous les dépôts sont clonés, propres et à jour. Le catalogue est récent. Les scripts racine sont à la dernière version du harness (`kind: root`) |
+| **Racine `services`** | La liste blanche du `.gitignore` est intacte et aucun sous-dépôt n'est suivi. `repos.yaml` est cohérent avec GitHub : dépôts existants, visibilité attendue. Tous les dépôts sont clonés, propres et à jour. Les ports locaux de `repos.yaml` sont bien formés, sans doublon, et chaque front démarre sur le sien (§3). Le catalogue est récent. Les scripts racine sont à la dernière version du harness (`kind: root`) |
 | **Chaque dépôt** | Version du harness et des templates comparée aux derniers tags. Fichiers du harness intacts (`manifest.json`). Hooks branchés dans `settings.json`, `core.hooksPath` en place. **Plugins de `enabledPlugins` réellement installés** (`claude plugin install --scope project`). `claudeMdExcludes` présent. Index codegraph présent et récent. Motifs de secrets présents dans `.gitignore`. Workflows CI pointant sur la même version du harness. Renovate configuré. Labels présents, dépôt relié au Project |
 | **Autotests (`-Deep`)** | Une suite **Pester** livrée avec le harness envoie des entrées JSON simulées à chaque dispatcher et vérifie la décision : `general-purpose` refusé, commit depuis la session principale refusé, lecture de `.env` refusée, `--no-verify` refusé, faux secret bloqué par gitleaks… Les scripts sont lancés en `-WhatIf` |
 

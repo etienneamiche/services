@@ -1,11 +1,12 @@
 #Requires -Version 7.4
 <#
 .SYNOPSIS
-    Génère la page d'état de l'écosystème, site/index.html : roadmap, déploiement, commandes, scripts, dépôts, homelab, doc.
+    Génère la page d'état de l'écosystème, site/index.html : roadmap, déploiement, commandes, scripts, dépôts, adressage, homelab, doc.
 
 .DESCRIPTION
     La page se déduit des sources, sans recopier la doc : docs/ROADMAP.md, repos.yaml, les SKILL.md,
-    agents et hooks du harness, le .SYNOPSIS des scripts, homelab/docs/adressage.md et les titres des docs.
+    agents et hooks du harness, le .SYNOPSIS des scripts, homelab/docs/adressage.md (machines, apps, accès)
+    et les titres des docs.
     docs/site.yaml ne porte que ce qui ne se déduit de rien (livrables de la phase en cours, étapes de
     déploiement, commandes de terminal). Le travail ouvert est lu par gh, sauf avec -Offline.
 
@@ -300,6 +301,47 @@ if (Test-Path $adressage) {
 }
 else { $warnings.Add('homelab/docs/adressage.md absent : pas de schéma du homelab (dépôt privé non cloné ?)') }
 
+# --- Adressage : ports locaux (repos.yaml) et domaines des apps (homelab) ---------------------------
+
+function Get-MdTableRows([string] $Text, [string] $Heading) {
+    # Lignes du premier tableau sous le titre exact « ## Heading », en-tête et séparateur exclus :
+    # une liste de cellules par ligne, $null si le titre est absent.
+    $m = [regex]::Match($Text, "(?m)^## $([regex]::Escape($Heading))[ \t]*\r?$")
+    if (-not $m.Success) { return $null }
+    $section = ($Text.Substring($m.Index + $m.Length) -split '(?m)^## ', 2)[0]
+    $table = [regex]::Match($section, '(?m)(^\|.*\|[ \t]*\r?\n?)+')
+    if (-not $table.Success) { return , @() }
+    $rows = @([regex]::Matches($table.Value, '(?m)^\|(.+)\|[ \t]*\r?$') | ForEach-Object { , @($_.Groups[1].Value -split '\|' | ForEach-Object Trim) })
+    , @($rows | Select-Object -Skip 2)
+}
+
+foreach ($p in Test-PortRegistry -Config $config -Root $root) { $warnings.Add("ports locaux : $($p.Message)") }
+$portUsage = @(Get-PortUsage -Config $config -Root $root)
+
+$appsHomelab = @{}
+$access = @()
+if (Test-Path $adressage) {
+    $text = Get-Content $adressage -Raw
+    $rows = Get-MdTableRows $text 'Apps'
+    if ($null -eq $rows) { $warnings.Add('homelab/docs/adressage.md : tableau « Apps » absent (domaine et exposition de chaque app)') }
+    foreach ($r in $rows) {
+        if ($r.Count -lt 4) { $warnings.Add("homelab/docs/adressage.md : ligne du tableau « Apps » illisible : $($r -join ' | ')"); continue }
+        $name = $r[0].Trim('`')
+        if (-not ($portUsage | Where-Object Repo -eq $name)) { $warnings.Add("homelab/docs/adressage.md : l'app « $name » du tableau « Apps » n'a pas de ports dans repos.yaml") }
+        $appsHomelab[$name] = [pscustomobject]@{ Cluster = $r[1]; Exposure = $r[2]; Domain = $r[3] }
+    }
+    $rows = Get-MdTableRows $text 'Accès'
+    $access = @(foreach ($r in $rows) { if ($r.Count -ge 4) { [pscustomobject]@{ Service = $r[0]; Address = $r[1]; Auth = $r[2]; Cert = $r[3] } } })
+    if (-not $access) { $warnings.Add('homelab/docs/adressage.md : tableau « Accès » introuvable ou illisible') }
+}
+
+$addressing = foreach ($group in $portUsage | Group-Object Repo) {
+    $first = $group.Group[0]
+    $port = @{}; foreach ($u in $group.Group) { $port[$u.Brick] = $u.Port }
+    [pscustomobject]@{ Name = $group.Name; Local = $first.Source -eq 'disque'; Front = $port['front']; Back = $port['back']; Db = $port['db']
+                       Homelab = $appsHomelab[$group.Name] }
+}
+
 function Get-HomelabSvg {
     if (-not $machines) {
         $why = if (Test-Path $adressage) { 'son tableau « Attributions » est illisible' } else { 'le fichier est introuvable' }
@@ -389,7 +431,7 @@ function Out-Html([string] $Text) { [void] $html.AppendLine($Text) }
 
 $navItems = @(
     @('roadmap', 'Roadmap'), @('ouvert', 'Travail ouvert'), @('deploiement', 'Déploiement'), @('commandes', 'Commandes'),
-    @('scripts', 'Scripts'), @('agents', 'Agents et hooks'), @('depots', 'Dépôts'), @('homelab', 'Homelab'), @('catalogue', 'Services du homelab'),
+    @('scripts', 'Scripts'), @('agents', 'Agents et hooks'), @('depots', 'Dépôts'), @('adressage', 'Adressage'), @('homelab', 'Homelab'), @('catalogue', 'Services du homelab'),
     @('doc', 'Documentation'), @('reserve', 'En réserve')
 )
 if ($warnings.Count) { $navItems += , @('a-completer', 'À compléter') }
@@ -650,6 +692,28 @@ Out-Html "<div class=""table"">$(Get-HomelabSvg)</div>"
 if ($machines) {
     Out-Html '<div class="table"><table><tr><th>Machine</th><th>IP</th><th>Rôle</th><th>Arrive en</th></tr>'
     foreach ($m in $machines) { Out-Html "<tr><td><code>$(Enc $m.Name)</code></td><td>$(Enc $m.Ip)</td><td>$(Format-Inline $m.Role)</td><td>$(if ($m.Phase) { "$($m.Phase) $(Get-Badge $m.State)" } else { '—' })</td></tr>" }
+    Out-Html '</table></div>'
+}
+Out-Html '</section>'
+
+# Adressage
+Out-Html '<section id="adressage"><h2>Adressage des apps</h2>'
+Out-Html "<p class=""muted"">Ports locaux : <a href=""$(Get-FileLink (Join-Path $root 'repos.yaml'))"">repos.yaml</a>, un bloc de 10 par app à partir de 5200, attribué par <code>new-project.ps1</code> (cadrage §3). Domaine et exposition : <a href=""$(Get-FileLink $adressage)"">homelab/docs/adressage.md</a>, tableau « Apps ».</p>"
+Out-Html '<div class="table"><table><tr><th>App</th><th>Front</th><th>Back</th><th>Base</th><th>Cluster</th><th>Exposition</th><th>Domaine</th></tr>'
+function Format-Port($Port, [switch] $Url) {
+    if (-not $Port) { return '<span class="muted">—</span>' }
+    if ($Url) { "<a href=""http://localhost:$Port"">localhost:$Port</a>" } else { "<code>localhost:$Port</code>" }
+}
+foreach ($a in $addressing | Sort-Object Front, Back, Db) {
+    $name = if ($a.Local) { "$(Enc $a.Name) <span class=""muted"">(-Local)</span>" } else { Enc $a.Name }
+    $h = $a.Homelab
+    $deployed = if ($h) { "<td>$(Format-Inline $h.Cluster)</td><td>$(Format-Inline $h.Exposure)</td><td>$(Format-Inline $h.Domain)</td>" } else { '<td colspan="3"><span class="muted">pas dans le tableau « Apps »</span></td>' }
+    Out-Html "<tr><td>$name</td><td>$(Format-Port $a.Front -Url)</td><td>$(Format-Port $a.Back)</td><td>$(Format-Port $a.Db)</td>$deployed</tr>"
+}
+Out-Html '</table></div>'
+if ($access) {
+    Out-Html '<h3>Accès à l''infra</h3><div class="table"><table><tr><th>Service</th><th>Adresse</th><th>Authentification</th><th>Certificat</th></tr>'
+    foreach ($x in $access) { Out-Html "<tr><td>$(Format-Inline $x.Service)</td><td>$(Format-Inline $x.Address)</td><td>$(Format-Inline $x.Auth)</td><td>$(Format-Inline $x.Cert)</td></tr>" }
     Out-Html '</table></div>'
 }
 Out-Html '</section>'
