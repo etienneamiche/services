@@ -12,7 +12,10 @@
       3. premier commit sur main, branche develop (gitflow) ;
       4. codegraph init ;
       5. sauf -Local : dépôt GitHub privé, main et develop poussées, develop par défaut, entrée dans
-         repos.yaml (archi et thème), labels et Project par github-setup.ps1.
+         repos.yaml (archi, thème et ports), labels et Project par github-setup.ps1.
+
+    Ports : le premier bloc libre de 10 ports à partir de 5200 (front +0, back +1, db +2, cadrage §3),
+    hors des ports de repos.yaml et de ceux des projets -Local présents sur le disque. Aucun port ne se choisit à la main.
 
     Phase 5 : seule l'archi « React seul » existe (cadrage §3). Les autres sont refusées.
     En cas d'échec, le script dit à quelle étape il s'est arrêté et ce qui est déjà fait ;
@@ -35,7 +38,6 @@ param(
     [Parameter(Mandatory)] [string] $Name,
     [string] $Description = '',
     [ValidateSet('tech', 'app', 'spare')] [string] $Theme = 'app',
-    [ValidateRange(1024, 65535)] [int] $Port = 5173,
     [ValidateSet('react', 'none')] [string] $Frontend = 'react',
     [ValidateSet('none', 'dotnet', 'python')] [string] $Backend = 'none',
     [switch] $Postgres,
@@ -121,6 +123,9 @@ function Invoke-Step([string] $Title, [scriptblock] $Action) {
 }
 
 $modules = ConvertTo-Json -Compress -InputObject @($archi.Modules)
+$block = Get-NextPortBlock -Config $config -Root $root
+$ports = Get-ProjectPorts -Block $block -Archi $archi
+Write-Host "Ports : $(($ports.Keys | ForEach-Object { "$_ $($ports[$_])" }) -join ', ') (bloc $block)." -ForegroundColor Cyan
 
 try {
     Invoke-Step $steps.Init { git init --quiet --initial-branch main $path }
@@ -134,7 +139,7 @@ try {
 
     Invoke-Step $steps.React {
         copier copy --quiet --trust --defaults `
-            --data "project_name=$Name" --data "theme=$Theme" --data "port=$Port" `
+            --data "project_name=$Name" --data "theme=$Theme" --data "port=$($ports.front)" `
             $reactSource (Join-Path $path 'frontend')
     }
 
@@ -172,7 +177,7 @@ try {
         Invoke-Step $steps.Entry {
             $file = Join-Path $root 'repos.yaml'
             $text = (Get-Content $file -Raw).TrimEnd("`r", "`n")
-            $entry = Format-RepoEntry -Name $Name -Theme $Theme -Archi $archi
+            $entry = Format-RepoEntry -Name $Name -Theme $Theme -Archi $archi -Ports $ports
             Set-Content -LiteralPath $file -Value "$text`n`n$entry`n" -NoNewline -Encoding utf8NoBOM
         }
 
@@ -198,10 +203,10 @@ if ($WhatIfPreference) { exit 0 }
 
 Write-Host "`nProjet $Name créé dans $path (archi « $($archi.Name) », thème $Theme)." -ForegroundColor Green
 if ($Local) {
-    Write-Host 'Mode -Local : ni dépôt GitHub, ni entrée dans repos.yaml.'
+    Write-Host 'Mode -Local : ni dépôt GitHub, ni entrée dans repos.yaml (son port reste pris tant que le dossier existe).'
 }
 else {
     Write-Host 'repos.yaml a changé : à commiter dans services.'
 }
-Write-Host "Lancer : ./scripts/launch.ps1 $Name"
+Write-Host "Lancer : ./scripts/launch.ps1 $Name (front sur http://localhost:$($ports.front))"
 exit 0
