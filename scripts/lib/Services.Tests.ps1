@@ -206,6 +206,7 @@ Describe 'Ports locaux' {
             @{ Why = 'des ports en liste'; Ports = @(5200); Message = '*ports doit être une table*' }
             @{ Why = 'une table vide'; Ports = @{}; Message = '*ports doit être une table*' }
             @{ Why = 'un port non numérique'; Ports = @{ front = '52OO' }; Message = '*« 52OO » de front n''est pas un entier*' }
+            @{ Why = 'un port en liste'; Ports = @{ front = @(5230) }; Message = '*« 5230 » de front n''est pas un entier*' }
             @{ Why = 'un port au-delà de 65535'; Ports = @{ front = 70000 }; Message = '*« 70000 » de front n''est pas un entier*' }
         ) {
             $config = @{ repos = @(@{ name = 'x'; ports = $Ports }) }

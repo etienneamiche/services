@@ -164,8 +164,9 @@ function Get-PortShapeProblem {
         return "$($Repo.name) : ports doit être une table de briques, par exemple { front: 5210 }."
     }
     foreach ($brick in $ports.Keys) {
-        $value = "$($ports[$brick])"
-        if ($value -notmatch '^\d{1,5}$' -or [int] $value -lt 1024 -or [int] $value -gt 65535) {
+        $raw = $ports[$brick]
+        $value = "$raw"
+        if (($raw -is [System.Collections.IEnumerable] -and $raw -isnot [string]) -or $value -notmatch '^\d{1,5}$' -or [int] $value -lt 1024 -or [int] $value -gt 65535) {
             return "$($Repo.name) : le port « $value » de $brick n'est pas un entier entre 1024 et 65535."
         }
     }
