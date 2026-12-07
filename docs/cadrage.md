@@ -346,7 +346,7 @@ Le projet est **défini avant d'être créé**. Les brouillons vivent dans `serv
 | 4. Définition de l'infra | `architect`, à partir du catalogue, puis ta validation | **Propositions** : cluster (selon `rules.md`), exposition, mode d'auth, base, stockage, sauvegardes, *requests*/*limits*, secrets nécessaires, **impact sur le budget RAM** du cluster → `docs/INFRA.md` |
 | 5. Socle | `new-project.ps1` | Dépôt GitHub, branches `main`/`develop`, templates selon l'archi retenue, `codegraph init`, labels, ajout au Project, entrée dans `repos.yaml`, brouillons déplacés dans `docs/` |
 | 6. Issues | `git-ops` (haiku) | Une issue par feature, un milestone par version, ajout au Project, **liens `#n` réécrits dans `ROADMAP.md`** |
-| 7. PR infra | `git-ops` | Dans `homelab`, tout ce que décrit `INFRA.md` : `config.yaml` de l'app, *blueprint* Authentik, base CNPG, secrets SOPS à remplir |
+| 7. PR infra | `git-ops` | Dans `homelab`, tout ce que décrit `INFRA.md` : `config.yaml` de l'app, *blueprint* Authentik, base CNPG, secrets SOPS à remplir, et la ligne de l'app dans le tableau « Apps » de `docs/adressage.md` (§3) |
 | 8. v0 | CI + toi | Squelette tagué `v0.1.0`, image sur GHCR, PR de version dans `homelab`. **Tu fusionnes, ArgoCD déploie** |
 
 ⚠️ Tant que la plateforme k3s/ArgoCD de H1 (la plateforme du homelab) n'existe pas, l'étape 8 s'arrête à la PR ouverte dans `homelab`.
