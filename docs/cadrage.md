@@ -486,7 +486,7 @@ Objectif : mettre aux normes un site développé à côté, **sans tout refaire*
 
 **Les actions sur l'infra** (`tofu apply`, `ansible-playbook`, `kubectl apply`, `helm upgrade`, `argocd app sync`…) ne passent pas par des scripts racine. Le module `infra` du harness, installé dans `homelab` avant H1, les encadre par sa règle `infra-guard`. Chaque action est refusée avec un code. Elle passe une seule fois, relancée à l'identique, quand l'utilisateur a écrit `ok infra <code>` seul dans un message du chat. La règle exige aussi le cluster nommé (`--context` pour `kubectl`, `--kube-context` pour `helm`) et un plan OpenTofu enregistré. C'est une garde au mieux : l'agent tourne sous le compte de l'utilisateur.
 
-**Publication de `libs`**, dès la phase 6 : par *trusted publishing* (OIDC depuis GitHub Actions) sur npm, nuget.org et PyPI. Aucun jeton longue durée n'est stocké. La portée npm `@marblestudio` est à réserver avant, et le préfixe NuGet `MarbleStudio` à demander. GitHub Packages est écarté : ses registres npm et NuGet exigent un jeton même pour lire un paquet public, et sa portée npm serait celle du compte, `marblestudio` appartenant sur GitHub à une organisation tierce.
+**Publication de `libs`**, dès la phase 6 : par *trusted publishing* (OIDC depuis GitHub Actions) sur npm et nuget.org, puis sur PyPI avec le premier paquet Python (roadmap, « En réserve »). Aucun jeton longue durée n'est stocké. La portée npm `@marblestudio` est à réserver avant, et le préfixe NuGet `MarbleStudio` à demander. GitHub Packages est écarté : ses registres npm et NuGet exigent un jeton même pour lire un paquet public, et sa portée npm serait celle du compte, `marblestudio` appartenant sur GitHub à une organisation tierce.
 
 ---
 
@@ -604,6 +604,6 @@ Voir [`ROADMAP.md`](ROADMAP.md) : 12 phases, chacune avec ses livrables, ses tes
 | Jeux | Tour par tour et temps réel léger ; serveur qui fait autorité ; sauvegardes de partie versionnées. Action temps réel et client lourd : en réserve |
 | Tests | Unitaires, intégration contre le Postgres local (pas de Testcontainers), composants (Testing Library + MSW), Playwright + axe sur les parcours critiques. Couverture sans seuil bloquant |
 
-**Briques communes à livrer dans `libs`** (phases 5 et 6) : `MarbleStudio.Hosting` (.NET) et `marblestudio-hosting` (Python) branchent en une ligne logs, OpenTelemetry, Problem Details, sondes, validation, authentification et `ICurrentUser` ; l'exécutable de migration DbUp ; les clients des API internes (`MarbleStudio.<Service>.Client`).
+**Briques communes à livrer dans `libs`** (phases 5 et 6 ; la brique Python est en réserve, voir la roadmap) : `MarbleStudio.Hosting` (.NET) et `marblestudio-hosting` (Python) branchent en une ligne logs, OpenTelemetry, Problem Details, sondes, validation, authentification et `ICurrentUser` ; l'exécutable de migration DbUp ; les clients des API internes (`MarbleStudio.<Service>.Client`).
 
 **Ajouts au chart générique de `homelab`** : l'exposition `internal` (aucune route, NetworkPolicy limitée à l'app appelante), un volume persistant optionnel, et le Job de migration DbUp à la place du bundle EF prévu au doc 07 §6.
