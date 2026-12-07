@@ -13,7 +13,7 @@ deliverables:
     - { label: "Options de template-react avec backend : api openapi, auth, google", done: false }
     - { label: "libs : MarbleStudio.Hosting et l'exécutable de migration, publiés par la CI ; release-lib.ps1", done: false }
     - { label: "Secrets de dev : sops exec-env par launch.ps1, secret-new.ps1 et secret-set.ps1", done: false }
-    - { label: "setup-workstation.ps1 : csharp-ls", done: false }
+    - { label: "setup-workstation.ps1 : SDK .NET 11 et csharp-ls", done: true }
     - { label: "new-project.ps1 : archis de la phase 6 et -Add", done: false }
     - { label: "CI minimale des apps : images privées sur GHCR à chaque tag", done: false }
 

@@ -44,7 +44,10 @@ $tools = @(
     @{ Name = 'node';      Cmd = 'node';      Min = '24.0';  Roles = 'dev', 'admin'; Source = 'winget:OpenJS.NodeJS.LTS' }
     # pnpm par winget : Node 25 et suivants ne livrent plus corepack. Chaque projet fixe sa version par `packageManager`.
     @{ Name = 'pnpm';      Cmd = 'pnpm';      Min = '10.0';  Roles = 'dev', 'admin'; Source = 'winget:pnpm.pnpm' }
-    @{ Name = 'dotnet';    Cmd = 'dotnet';    Min = '10.0';  Roles = 'dev', 'admin'; Source = 'winget:Microsoft.DotNet.SDK.10' }
+    # SDK le plus récent présent (`dotnet --version` hors d'un dossier qui a un global.json).
+    @{ Name = 'dotnet';    Cmd = 'dotnet';    Min = '11.0';  Roles = 'dev', 'admin'; Source = 'winget:Microsoft.DotNet.SDK.11' }
+    # Serveur de langage du plugin csharp-lsp (cadrage §6). Exige le SDK 11 : placé après dotnet.
+    @{ Name = 'csharp-ls'; Cmd = 'csharp-ls'; Min = '0.29';  Roles = 'dev', 'admin'; Source = 'dotnettool:csharp-ls' }
     @{ Name = 'docker';    Cmd = 'docker';    Min = '27.0';  Roles = 'dev', 'admin'; Source = 'winget:Docker.DockerDesktop' }
     @{ Name = 'gitleaks';  Cmd = 'gitleaks';  Min = '8.18';  Roles = 'dev', 'admin'; Source = 'winget:Gitleaks.Gitleaks'; Args = @('version') }
     @{ Name = 'git-cliff'; Cmd = 'git-cliff'; Min = '2.0';   Roles = 'dev', 'admin'; Source = 'winget:orhun.git-cliff' }
@@ -105,6 +108,13 @@ function Install-Tool($tool) {
                 Update-SessionPath
             }
         }
+        'dotnettool' {
+            if ($PSCmdlet.ShouldProcess($target, 'dotnet tool install ou update --global')) {
+                $verb = if (dotnet tool list --global | Select-String -Pattern "^$([regex]::Escape($target))\s" -Quiet) { 'update' } else { 'install' }
+                dotnet tool $verb --global $target | Out-Host
+                Update-SessionPath
+            }
+        }
         'manual' { }
     }
 }
@@ -148,6 +158,15 @@ if (Get-Command uv -ErrorAction SilentlyContinue) {
         else {
             Add-Result 'PATH uv' 'WARN' "$uvBin absent du PATH (uv tool update-shell)"
         }
+    }
+}
+
+# Les outils globaux de dotnet (csharp-ls) doivent être dans le PATH. L'installeur du SDK l'y ajoute
+# d'ordinaire ; on ne fait que le signaler.
+if (Get-Command dotnet -ErrorAction SilentlyContinue) {
+    $dotnetTools = Join-Path $HOME '.dotnet' 'tools'
+    if (($env:Path -split ';' | ForEach-Object { $_.TrimEnd('\') }) -notcontains $dotnetTools) {
+        Add-Result 'PATH dotnet' 'WARN' "$dotnetTools absent du PATH (l'ajouter au PATH utilisateur)"
     }
 }
 
