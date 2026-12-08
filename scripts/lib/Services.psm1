@@ -292,6 +292,51 @@ function Resolve-LaunchScript {
     $launch
 }
 
+function Get-LibPackage {
+    # Paquet de libs déclaré dans release.json, avec la version de son manifeste et son tag <id>-v<version>.
+    # Mêmes règles que le job resolve du workflow publish-libs.yml du harness.
+    param(
+        [Parameter(Mandatory)] [string] $LibsPath,
+        [Parameter(Mandatory)] [string] $Id
+    )
+    $releaseFile = Join-Path $LibsPath 'release.json'
+    if (-not (Test-Path -LiteralPath $releaseFile -PathType Leaf)) { throw "release.json absent de $LibsPath : harness antérieur à v0.6.2 ?" }
+    $packages = (Get-Content -LiteralPath $releaseFile -Raw | ConvertFrom-Json -AsHashtable)['packages']
+    if ($packages -isnot [System.Collections.IDictionary]) { throw "release.json : objet « packages » attendu." }
+    $ids = @($packages.Keys | Sort-Object)
+    if ($Id -cnotin $ids) { throw "paquet « $Id » absent de release.json (connus : $($ids -join ', '))." }
+    if ($Id -cnotmatch '^[a-z0-9][a-z0-9-]*$') { throw "paquet « $Id » : minuscules, chiffres et tirets seulement (le tag est <paquet>-v<version>)." }
+    $entry = $packages[$Id]
+    if ($entry -isnot [System.Collections.IDictionary]) { throw "release.json : « $Id » doit déclarer registry et path." }
+    $registry, $path = "$($entry['registry'])", "$($entry['path'])"
+    $dir = Join-Path $LibsPath $path
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) { throw "dossier « $path » du paquet « $Id » introuvable." }
+
+    switch -CaseSensitive ($registry) {
+        'npm' {
+            if (-not $path.StartsWith('node/')) { throw "un paquet npm vit sous node/ (« $path »)." }
+            if (-not (Test-Path -LiteralPath (Join-Path $LibsPath 'node' '.node-version') -PathType Leaf)) {
+                throw "node/.node-version absent : la CI en lit la version de Node."
+            }
+            $manifest = Join-Path $dir 'package.json'
+            $version = (Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json -AsHashtable)['version']
+        }
+        'nuget' {
+            if (-not $path.StartsWith('dotnet/')) { throw "un paquet NuGet vit sous dotnet/ (« $path »)." }
+            $projects = @(Get-ChildItem -LiteralPath $dir -Filter '*.csproj' -File)
+            if ($projects.Count -ne 1) { throw "un seul .csproj attendu dans « $path » ($($projects.Count) trouvé(s))." }
+            # Comme le sed de la CI : la première ligne qui porte <Version>…</Version>, sans attribut.
+            $version = Get-Content -LiteralPath $projects[0].FullName |
+                ForEach-Object { if ($_ -cmatch '<Version>(.*)</Version>') { $Matches[1] } } | Select-Object -First 1
+        }
+        default { throw "registre « $registry » inconnu pour « $Id » (npm ou nuget)." }
+    }
+    if ("$version" -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') {
+        throw "version « $version » du paquet « $Id » : forme attendue x.y.z ou x.y.z-suffixe."
+    }
+    [pscustomobject]@{ Id = $Id; Registry = $registry; Path = $path; Version = "$version"; Tag = "$Id-v$version" }
+}
+
 Export-ModuleMember -Function Get-ServicesRoot, Read-ReposConfig, Update-SessionPath, Get-ToolVersion, Get-UpgradeHint,
-    Test-ProjectName, Resolve-ProjectArchi, Format-RepoEntry, Resolve-LaunchScript,
+    Test-ProjectName, Resolve-ProjectArchi, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
     Get-DeclaredFrontPort, Get-PortUsage, Get-NextPortBlock, Get-ProjectPorts, Test-PortRegistry

@@ -252,3 +252,93 @@ Describe 'Resolve-LaunchScript' {
         { Resolve-LaunchScript -App $App -Config $config -Root $root } | Should -Throw $Message
     }
 }
+
+Describe 'Get-LibPackage' {
+    BeforeAll {
+        function New-Libs([string] $Release, [string] $NpmVersion = '0.2.0', [string] $CsprojVersion = '<Version>0.3.0-rc.1</Version>') {
+            $root = Join-Path $TestDrive ([guid]::NewGuid())
+            New-Item -ItemType Directory -Force (Join-Path $root 'node' 'ui'), (Join-Path $root 'dotnet' 'src' 'Hosting') | Out-Null
+            Set-Content (Join-Path $root 'node' '.node-version') '24'
+            Set-Content (Join-Path $root 'release.json') $Release
+            Set-Content (Join-Path $root 'node' 'ui' 'package.json') "{ `"name`": `"@x/ui`", `"version`": `"$NpmVersion`" }"
+            Set-Content (Join-Path $root 'dotnet' 'src' 'Hosting' 'Hosting.csproj') "<Project Sdk=`"Microsoft.NET.Sdk`"><PropertyGroup><IsPackable>true</IsPackable></PropertyGroup><PropertyGroup>$CsprojVersion</PropertyGroup></Project>"
+            $root
+        }
+        $release = '{ "packages": { "ui": { "registry": "npm", "path": "node/ui" }, "hosting": { "registry": "nuget", "path": "dotnet/src/Hosting" } } }'
+    }
+
+    It 'lit un paquet npm et sa version dans package.json' {
+        $pkg = Get-LibPackage -LibsPath (New-Libs $release) -Id 'ui'
+        $pkg.Registry | Should -Be 'npm'
+        $pkg.Version | Should -Be '0.2.0'
+        $pkg.Tag | Should -Be 'ui-v0.2.0'
+    }
+
+    It 'lit un paquet NuGet et la <Version> de son .csproj, préversion comprise' {
+        $pkg = Get-LibPackage -LibsPath (New-Libs $release) -Id 'hosting'
+        $pkg.Path | Should -Be 'dotnet/src/Hosting'
+        $pkg.Tag | Should -Be 'hosting-v0.3.0-rc.1'
+    }
+
+    It 'refuse un paquet absent de release.json, en citant les paquets connus' {
+        { Get-LibPackage -LibsPath (New-Libs $release) -Id 'api' } | Should -Throw '*absent de release.json (connus : hosting, ui)*'
+    }
+
+    It 'refuse un libs sans release.json' {
+        $root = Join-Path $TestDrive 'vide'
+        New-Item -ItemType Directory -Force $root | Out-Null
+        { Get-LibPackage -LibsPath $root -Id 'ui' } | Should -Throw '*release.json absent*'
+    }
+
+    It 'refuse un paquet npm hors de node/' {
+        $bad = '{ "packages": { "ui": { "registry": "npm", "path": "dotnet/src/Hosting" } } }'
+        { Get-LibPackage -LibsPath (New-Libs $bad) -Id 'ui' } | Should -Throw '*sous node/*'
+    }
+
+    It 'refuse un registre inconnu' {
+        $bad = '{ "packages": { "ui": { "registry": "pypi", "path": "node/ui" } } }'
+        { Get-LibPackage -LibsPath (New-Libs $bad) -Id 'ui' } | Should -Throw '*registre « pypi » inconnu*'
+    }
+
+    It 'refuse un .csproj sans <Version>' {
+        { Get-LibPackage -LibsPath (New-Libs $release -CsprojVersion '') -Id 'hosting' } | Should -Throw '*forme attendue*'
+    }
+
+    It 'refuse une version qui n''est pas semver' {
+        { Get-LibPackage -LibsPath (New-Libs $release -NpmVersion '1.2') -Id 'ui' } | Should -Throw '*forme attendue*'
+    }
+
+    It 'refuse un registre dont la casse diffère, comme la CI' {
+        $bad = '{ "packages": { "ui": { "registry": "NPM", "path": "node/ui" } } }'
+        { Get-LibPackage -LibsPath (New-Libs $bad) -Id 'ui' } | Should -Throw '*registre « NPM » inconnu*'
+    }
+
+    It 'refuse une <Version> que la CI ne lirait pas (<Name>)' -ForEach @(
+        @{ Name = 'avec un attribut'; Xml = '<Version Condition="true">0.3.0</Version>' }
+        @{ Name = 'sur plusieurs lignes'; Xml = "<Version>`n0.3.0`n</Version>" }
+    ) {
+        { Get-LibPackage -LibsPath (New-Libs $release -CsprojVersion $Xml) -Id 'hosting' } | Should -Throw '*forme attendue*'
+    }
+
+    It 'refuse un paquet npm sans node/.node-version' {
+        $root = New-Libs $release
+        Remove-Item (Join-Path $root 'node' '.node-version')
+        { Get-LibPackage -LibsPath $root -Id 'ui' } | Should -Throw '*node/.node-version absent*'
+    }
+
+    It 'refuse un identifiant que le tag ne permet pas, même déclaré' {
+        $bad = '{ "packages": { "UI": { "registry": "npm", "path": "node/ui" } } }'
+        { Get-LibPackage -LibsPath (New-Libs $bad) -Id 'UI' } | Should -Throw '*minuscules*'
+    }
+
+    It 'refuse un dossier qui contient plusieurs .csproj' {
+        $root = New-Libs $release
+        Set-Content (Join-Path $root 'dotnet' 'src' 'Hosting' 'Other.csproj') '<Project />'
+        { Get-LibPackage -LibsPath $root -Id 'hosting' } | Should -Throw '*un seul .csproj*'
+    }
+
+    It 'refuse un dossier de paquet introuvable' {
+        $bad = '{ "packages": { "ui": { "registry": "npm", "path": "node/absent" } } }'
+        { Get-LibPackage -LibsPath (New-Libs $bad) -Id 'ui' } | Should -Throw '*introuvable*'
+    }
+}
