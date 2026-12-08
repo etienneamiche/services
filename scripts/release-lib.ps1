@@ -40,6 +40,7 @@ function Invoke-Git {
 Invoke-Git fetch --quiet --tags origin | Out-Null
 if (Invoke-Git status --porcelain) { throw "libs a des modifications locales : les commiter ou les mettre de côté d'abord." }
 $branch = Invoke-Git branch --show-current
+if (-not $branch) { throw "libs est en tête détachée : revenir sur main (le tag ne vise que du code fusionné)." }
 if ($branch -ne 'main') { throw "libs est sur « $branch » : revenir sur main (le tag ne vise que du code fusionné)." }
 $head, $remote = (Invoke-Git rev-parse HEAD), (Invoke-Git rev-parse origin/main)
 if ($head -ne $remote) { throw "main de libs n'est pas aligné sur origin/main : lancer pull-all.ps1, ou pousser par une PR." }
@@ -47,16 +48,23 @@ if ($head -ne $remote) { throw "main de libs n'est pas aligné sur origin/main :
 # 2. Le paquet et sa version, lus sur ce commit.
 $pkg = Get-LibPackage -LibsPath $path -Id $Package
 $tag = $pkg.Tag
-if (git -C $path tag --list $tag) { throw "le tag $tag existe déjà en local : monter la version de « $Package » par une PR dans libs." }
 $remoteTag = Invoke-Git ls-remote --tags origin "refs/tags/$tag"
-if ($remoteTag) { throw "le tag $tag existe déjà sur GitHub : monter la version de « $Package » par une PR dans libs." }
+if ($remoteTag) { throw "le tag $tag existe déjà sur GitHub : cette version est publiée ; monter la version de « $Package » par une PR dans libs." }
+if (git -C $path tag --list $tag) {
+    throw "le tag $tag existe en local mais pas sur GitHub (envoi interrompu ?) : le supprimer de libs, puis relancer."
+}
 
 Write-Host "Paquet $($pkg.Id) $($pkg.Version) ($($pkg.Registry), $($pkg.Path)) sur $($remote.Substring(0, 7)) : tag $tag"
 
 # 3. Le tag, puis la CI.
 if ($PSCmdlet.ShouldProcess("libs @ $($remote.Substring(0, 7))", "tag annoté $tag, poussé sur origin")) {
     Invoke-Git tag --annotate $tag --message "$($pkg.Id) $($pkg.Version)" $remote | Out-Null
-    Invoke-Git push --quiet origin "refs/tags/$tag" | Out-Null
+    try { Invoke-Git push --quiet origin "refs/tags/$tag" | Out-Null }
+    catch {
+        # Un tag resté en local bloquerait la relance : on le retire, la version n'est pas publiée.
+        git -C $path tag --delete $tag 2>&1 | Out-Null
+        throw "envoi du tag $tag en échec, tag local retiré : relancer une fois la cause réglée. $($_.Exception.Message)"
+    }
     Write-Host "Tag $tag poussé. Publication : https://github.com/$($config.owner)/libs/actions/workflows/publish.yml"
     if ($pkg.Registry -eq 'npm') { Write-Host 'npm : approuver la version sur npmjs.com une fois le workflow terminé.' }
 }

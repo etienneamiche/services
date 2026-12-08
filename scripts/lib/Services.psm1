@@ -312,9 +312,12 @@ function Get-LibPackage {
     $dir = Join-Path $LibsPath $path
     if (-not (Test-Path -LiteralPath $dir -PathType Container)) { throw "dossier « $path » du paquet « $Id » introuvable." }
 
-    switch ($registry) {
+    switch -CaseSensitive ($registry) {
         'npm' {
             if (-not $path.StartsWith('node/')) { throw "un paquet npm vit sous node/ (« $path »)." }
+            if (-not (Test-Path -LiteralPath (Join-Path $LibsPath 'node' '.node-version') -PathType Leaf)) {
+                throw "node/.node-version absent : la CI en lit la version de Node."
+            }
             $manifest = Join-Path $dir 'package.json'
             $version = (Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json -AsHashtable)['version']
         }
@@ -322,8 +325,9 @@ function Get-LibPackage {
             if (-not $path.StartsWith('dotnet/')) { throw "un paquet NuGet vit sous dotnet/ (« $path »)." }
             $projects = @(Get-ChildItem -LiteralPath $dir -Filter '*.csproj' -File)
             if ($projects.Count -ne 1) { throw "un seul .csproj attendu dans « $path » ($($projects.Count) trouvé(s))." }
-            $node = ([xml] (Get-Content -LiteralPath $projects[0].FullName -Raw)).SelectSingleNode('/Project/PropertyGroup/Version')
-            $version = if ($node) { $node.InnerText.Trim() } else { $null }
+            # Comme le sed de la CI : la première ligne qui porte <Version>…</Version>, sans attribut.
+            $version = Get-Content -LiteralPath $projects[0].FullName |
+                ForEach-Object { if ($_ -cmatch '<Version>(.*)</Version>') { $Matches[1] } } | Select-Object -First 1
         }
         default { throw "registre « $registry » inconnu pour « $Id » (npm ou nuget)." }
     }
