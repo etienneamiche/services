@@ -6,7 +6,7 @@
 .DESCRIPTION
     Dans services/<Name>/ :
       1. contrôles, avant toute écriture : nom libre (repos.yaml, disque, GitHub), archi acceptée,
-         outils présents, @marblestudio/ui construit dans libs ;
+         outils présents ;
       2. git init, harness (Copier, dernier tag, kind app et modules déduits de l'archi) à la racine,
          template-react (dernier tag) dans frontend/, puis pnpm install ;
       3. premier commit sur main, branche develop (gitflow) ;
@@ -80,11 +80,6 @@ if ($portErrors) { Stop-NewProject "Registre des ports en erreur : $($portErrors
 $tools = @('git', 'copier', 'pnpm', 'codegraph') + @(if (-not $Local) { 'gh' })
 $missing = @($tools | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) })
 if ($missing) { Stop-NewProject "Outils absents : $($missing -join ', '). Lancer scripts/setup-workstation.ps1." }
-
-$ui = Join-Path $root 'libs' 'node' 'ui'
-if (-not (Test-Path -LiteralPath (Join-Path $ui 'dist') -PathType Container)) {
-    Stop-NewProject "@marblestudio/ui n'est pas construit ($ui\dist absent) : pnpm --dir libs/node install, puis pnpm --dir libs/node -r build."
-}
 
 if (-not $Local) {
     if (-not $owner) { Stop-NewProject 'owner vide dans repos.yaml.' }
