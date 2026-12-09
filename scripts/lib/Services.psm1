@@ -62,7 +62,7 @@ function Get-UpgradeHint {
 
 # --- Projets : new-project.ps1 et launch.ps1 ------------------------------------------
 
-# Archis acceptées par new-project.ps1 (cadrage §3). Les autres lignes du tableau arrivent au fil de la phase 6.
+# Archis acceptées par new-project.ps1 (cadrage §3). Les autres lignes du tableau arrivent plus tard (voir la roadmap).
 $script:AcceptedArchis = @(
     [ordered]@{ Name = 'React seul'; Frontend = 'react'; Backend = 'none'; Postgres = $false; Auth = 'none'; Modules = @('react') }
     [ordered]@{ Name = '.NET seul'; Frontend = 'none'; Backend = 'dotnet'; Postgres = $false; Auth = 'none'; Modules = @('dotnet') }
