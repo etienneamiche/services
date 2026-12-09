@@ -97,12 +97,13 @@ function Resolve-ProjectArchi {
         [bool] $Postgres = $false,
         [string] $Auth = 'none'
     )
+    if ($Frontend -eq 'none' -and $Backend -eq 'none') { throw 'Un projet a au moins un front ou un back : -Frontend react ou -Backend dotnet.' }
     $match = $script:AcceptedArchis | Where-Object {
         $_.Frontend -eq $Frontend -and $_.Backend -eq $Backend -and $_.Postgres -eq $Postgres -and $_.Auth -eq $Auth
     } | Select-Object -First 1
     if (-not $match) {
         $names = ($script:AcceptedArchis | ForEach-Object { "« $($_.Name) »" }) -join ', '
-        throw "Archi non disponible (frontend: $Frontend, backend: $Backend, postgres: $($Postgres.ToString().ToLower()), auth: $Auth) : seules $names existent pour l'instant, les autres arrivent en phase 6."
+        throw "Archi non disponible (frontend: $Frontend, backend: $Backend, postgres: $($Postgres.ToString().ToLower()), auth: $Auth) : seules $names existent pour l'instant, les autres arrivent plus tard (voir la roadmap)."
     }
     $match
 }

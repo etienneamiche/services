@@ -196,10 +196,11 @@ services/docs/catalog/
 │                          · budget : RAM et CPU réservés et libres par cluster
 │                          · apps existantes : archi, cluster, exposition (repos.yaml)
 ├── CAPABILITIES.md     ← GÉNÉRÉ : la même chose, lisible
-├── rules.md            ← écrit à la main : règles d'affectation (ex. « une app ne va
-│                          sur le VPS que si elle doit survivre à une coupure de la maison »)
-└── adr/                ← décisions d'architecture de l'écosystème (une par fichier)
+└── rules.md            ← écrit à la main : règles d'affectation (ex. « une app ne va
+                           sur le VPS que si elle doit survivre à une coupure de la maison »)
 ```
+
+Les décisions d'architecture de l'écosystème sont à part, dans `services/docs/adr/` (une par fichier, numérotées).
 
 `build-catalog.ps1` est relancé par `pull-all.ps1` et à chaque release du harness, d'un template ou de `libs`. L'architecte raisonne donc toujours sur l'état réel, pas sur un souvenir.
 
@@ -508,7 +509,7 @@ Objectif : un besoin nouveau (une techno, une dépendance, un service de platefo
 ### Le circuit
 
 1. **Détection.** Pendant `/start-project` ou `/spec`, l'architecte compare le besoin au catalogue. Si le besoin n'est pas couvert (Redis, stockage S3, tâches planifiées, envoi d'emails, nouveau langage…), il le signale au lieu de le contourner. `/retro` et `/integrate` remontent aussi ce genre de manque.
-2. **Décision.** `/evolve <besoin>` rédige un **ADR** dans `services/docs/catalog/adr/` : le besoin, les options, la recommandation, les dépôts touchés. Tu valides.
+2. **Décision.** `/evolve <besoin>` rédige un **ADR** dans `services/docs/adr/` : le besoin, les options, la recommandation, les dépôts touchés. Tu valides.
 3. **Réalisation.** Une issue `harness-update` ou `infra` par dépôt concerné, puis une PR dans chacun : un module dans `harness`, une option dans un template, une option dans le chart générique de `homelab`, un paquet dans `libs`.
 4. **Diffusion.** Les releases suivent, le catalogue est régénéré, et les projets récupèrent l'évolution par `harness-sync` ou `template-sync`.
 

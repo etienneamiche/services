@@ -63,15 +63,18 @@ Describe 'Resolve-ProjectArchi' {
         $archi.Modules | Should -Be @('dotnet')
     }
 
-    It 'refuse <Label>, qui arrive plus tard en phase 6, en citant les archis existantes' -ForEach @(
+    It 'refuse <Label>, qui n''existe pas encore, en citant les archis existantes' -ForEach @(
         @{ Label = '.NET + React'; Splat = @{ Backend = 'dotnet' } }
         @{ Label = 'React + auth'; Splat = @{ Auth = 'oidc' } }
         @{ Label = 'React + BDD'; Splat = @{ Postgres = $true } }
         @{ Label = '.NET + BDD'; Splat = @{ Frontend = 'none'; Backend = 'dotnet'; Postgres = $true } }
         @{ Label = 'Python seul'; Splat = @{ Frontend = 'none'; Backend = 'python' } }
-        @{ Label = 'ni front ni back'; Splat = @{ Frontend = 'none' } }
     ) {
-        { Resolve-ProjectArchi @Splat } | Should -Throw '*« React seul », « .NET seul »*phase 6*'
+        { Resolve-ProjectArchi @Splat } | Should -Throw '*« React seul », « .NET seul »*voir la roadmap*'
+    }
+
+    It 'refuse un projet sans front ni back' {
+        { Resolve-ProjectArchi -Frontend none } | Should -Throw '*au moins un front ou un back*'
     }
 }
 
