@@ -412,15 +412,28 @@ Describe 'New-DevSecretValue' {
 
 Describe 'Set-DevSecret (sops factice)' {
     BeforeAll {
-        # Un homelab jetable, et un sops factice en tête du PATH : il note ses arguments et son
-        # entrée standard, et rend un faux fichier chiffré pour encrypt.
+        # Un homelab jetable, et un sops factice natif en tête du PATH (un .cmd, comme un vrai
+        # exécutable : il reçoit les octets de l'entrée standard, encodés par PowerShell). Il note ses
+        # arguments et son entrée, puis imite sops : encrypt rend un fichier chiffré, set ajoute la clé.
+        # ZZ_SOPS_FAIL le fait échouer ; ZZ_SOPS_PLAIN lui fait laisser la valeur en clair.
         $script:Bin = Join-Path $TestDrive 'bin'
         New-Item -ItemType Directory -Force $script:Bin | Out-Null
-        Set-Content (Join-Path $script:Bin 'sops.ps1') @'
-$stdin = @($input) -join "`n"
+        Set-Content (Join-Path $script:Bin 'sops.cmd') "@`"$(Join-Path $PSHOME 'pwsh.exe')`" -NoProfile -File `"%~dp0sops-stub.ps1`" %*`r`n@exit /b %ERRORLEVEL%"
+        Set-Content (Join-Path $script:Bin 'sops-stub.ps1') @'
+$buffer = [IO.MemoryStream]::new()
+[Console]::OpenStandardInput().CopyTo($buffer)
+$stdin = [Text.UTF8Encoding]::new($false, $true).GetString($buffer.ToArray())
 @{ args = @($args); stdin = $stdin; cwd = (Get-Location).Path } | ConvertTo-Json | Set-Content $env:ZZ_SOPS_LOG
 if ($env:ZZ_SOPS_FAIL) { exit 2 }
-if ($args[0] -eq 'encrypt') { "$(@(($stdin | ConvertFrom-Json -AsHashtable).Keys)[0]): ENC[AES256_GCM,data:x]"; 'sops:'; '    version: 3.13.3' }
+$cipher = if ($env:ZZ_SOPS_PLAIN) { 'en-clair' } else { 'ENC[AES256_GCM,data:x]' }
+if ($args[0] -eq 'encrypt') {
+    "$(@(($stdin | ConvertFrom-Json -AsHashtable).Keys)[0]): $cipher"; 'sops:'; '    version: 3.13.3'
+}
+if ($args[0] -eq 'set') {
+    $key = $args[3] -replace '[\[\]"]', ''
+    $lines = @(Get-Content $args[2] | Where-Object { $_ -notmatch "^${key}:" })
+    Set-Content $args[2] (@("${key}: $cipher") + $lines)
+}
 exit 0
 '@
         $script:PathBefore = $env:PATH
@@ -437,7 +450,7 @@ exit 0
     }
     AfterAll {
         $env:PATH = $script:PathBefore
-        Remove-Item env:ZZ_SOPS_LOG, env:ZZ_SOPS_FAIL -ErrorAction SilentlyContinue
+        Remove-Item env:ZZ_SOPS_LOG, env:ZZ_SOPS_FAIL, env:ZZ_SOPS_PLAIN -ErrorAction SilentlyContinue
     }
 
     It 'crée le fichier par sops encrypt, la valeur passant par l''entrée standard seulement' {
@@ -461,8 +474,10 @@ exit 0
         $r.Created | Should -BeFalse
         $r.Replaced | Should -BeFalse
         $log = Read-SopsLog $h
-        @($log.args) | Should -Be @('set', '--value-stdin', 'secrets/dev/carnet.sops.yaml', '["Db__Password"]')
+        @($log.args)[0..2] | Should -Be @('set', '--value-stdin', 'secrets/dev/carnet.sops.yaml')
+        @($log.args)[3] | Should -Match 'Db__Password'
         $log.stdin | ConvertFrom-Json | Should -Be 'valeur "factice" é'
+        Get-DevSecretKeys -File (Join-Path $dir 'carnet.sops.yaml') | Should -Be @('Db__Password', 'Autre')
     }
 
     It 'refuse de remplacer une clé existante sans -Force, et la remplace avec' {
@@ -488,10 +503,37 @@ exit 0
         @{ App = 'carnet'; Key = '1K'; Message = '*variable d''environnement*' }
         @{ App = 'carnet'; Key = 'a-b'; Message = '*variable d''environnement*' }
         @{ App = 'carnet'; Key = 'sops'; Message = '*réservé*' }
+        @{ App = 'carnet'; Key = "K`n"; Message = '*variable d''environnement*' }
+        @{ App = 'carnet'; Key = 'Api_unencrypted'; Message = '*_unencrypted*' }
+        @{ App = 'carnet'; Key = 'True'; Message = '*mot réservé de YAML*' }
     ) {
         $h = New-Homelab
         { Set-DevSecret -App $App -Key $Key -Value $script:Value -Homelab $h } | Should -Throw $Message
         Test-Path (Join-Path $h 'sops.json') | Should -BeFalse
+    }
+
+    It 'refuse une clé qui ne diffère d''une clé existante que par la casse, même avec -Force' {
+        $h = New-Homelab
+        $dir = New-Item -ItemType Directory -Force (Join-Path $h 'secrets' 'dev')
+        Set-Content (Join-Path $dir 'carnet.sops.yaml') "Db__Password: ENC[x]`nsops:`n    version: 3.13.3"
+        { Set-DevSecret -App 'carnet' -Key 'DB__PASSWORD' -Value $script:Value -Homelab $h -Force } | Should -Throw '*que par la casse*'
+        Test-Path (Join-Path $h 'sops.json') | Should -BeFalse
+    }
+
+    It 'n''écrit rien quand sops laisse une valeur en clair, à la création comme à l''ajout' {
+        $h = New-Homelab
+        $env:ZZ_SOPS_PLAIN = '1'
+        try {
+            { Set-DevSecret -App 'carnet' -Key 'K' -Value $script:Value -Homelab $h } | Should -Throw '*en clair*n''est pas créé*'
+            Test-Path (Join-Path $h 'secrets' 'dev' 'carnet.sops.yaml') | Should -BeFalse
+
+            $file = Join-Path (New-Item -ItemType Directory -Force (Join-Path $h 'secrets' 'dev')) 'carnet.sops.yaml'
+            Set-Content $file "Autre: ENC[x]`nsops:`n    version: 3.13.3"
+            $before = Get-Content $file -Raw
+            { Set-DevSecret -App 'carnet' -Key 'K' -Value $script:Value -Homelab $h } | Should -Throw '*en clair*remis comme avant*'
+            Get-Content $file -Raw | Should -Be $before
+        }
+        finally { Remove-Item env:ZZ_SOPS_PLAIN }
     }
 
     It 'refuse un homelab sans .sops.yaml' {
@@ -530,11 +572,29 @@ exit 0
         $out | Should -Match 'au clavier'
     }
 
-    It 'lit les noms de clés d''un fichier chiffré, sans la section sops' {
+    It 'lit les noms de clés d''un fichier chiffré, guillemets compris, sans la section sops' {
         $f = Join-Path $TestDrive 'keys.sops.yaml'
-        Set-Content $f "A_KEY: ENC[x]`nB__Key: ENC[y]`n# commentaire: non`nsops:`n    age: []"
-        Get-DevSecretKeys -File $f | Should -Be @('A_KEY', 'B__Key')
+        Set-Content $f "A_KEY: ENC[x]`nB__Key: ENC[y]`n'true': ENC[z]`n`"Off`": clair`n# commentaire: non`nsops:`n    age: []"
+        Get-DevSecretKeys -File $f | Should -Be @('A_KEY', 'B__Key', 'true', 'Off')
+        @(Get-DevSecretEntries -Lines (Get-Content $f) | Where-Object { -not $_.Encrypted }).Key | Should -Be @('Off')
         Get-DevSecretKeys -File (Join-Path $TestDrive 'absent.yaml') | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Read-DevSecretValue' {
+    BeforeAll {
+        function New-Reader([string[]] $Answers) {
+            $queue = [Collections.Generic.Queue[string]]::new([string[]] $Answers)
+            { param($Prompt) $s = $queue.Dequeue(); if ($s) { ConvertTo-SecureString $s -AsPlainText -Force } else { [securestring]::new() } }.GetNewClosure()
+        }
+    }
+    It 'rend la valeur saisie deux fois à l''identique' {
+        $v = Read-DevSecretValue -Key 'K' -Reader (New-Reader 'abc é', 'abc é')
+        [Net.NetworkCredential]::new('', $v).Password | Should -Be 'abc é'
+    }
+    It 'refuse deux saisies différentes, et une saisie vide' {
+        { Read-DevSecretValue -Key 'K' -Reader (New-Reader 'abc', 'abd') } | Should -Throw '*diffèrent*'
+        { Read-DevSecretValue -Key 'K' -Reader (New-Reader '', '') } | Should -Throw '*vide*'
     }
 }
 

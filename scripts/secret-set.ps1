@@ -32,20 +32,13 @@ param(
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'lib' 'Services.psm1') -Force
 
-function Test-SameSecret([securestring] $A, [securestring] $B) {
-    [Net.NetworkCredential]::new('', $A).Password -ceq [Net.NetworkCredential]::new('', $B).Password
-}
-
 if ([Console]::IsInputRedirected) {
     Write-Host "secret-set.ps1 demande la valeur au clavier : à lancer dans un terminal, par l'utilisateur." -ForegroundColor Red
     exit 1
 }
 try {
     Assert-DevSecretTarget -App $App -Key $Key -Force:$Force | Out-Null
-    $value = Read-Host -AsSecureString "Valeur de $Key (saisie masquée)"
-    if ($value.Length -eq 0) { throw "valeur vide : rien n'est écrit." }
-    $again = Read-Host -AsSecureString "Encore une fois"
-    if (-not (Test-SameSecret $value $again)) { throw "les deux saisies diffèrent : rien n'est écrit." }
+    $value = Read-DevSecretValue -Key $Key
     $result = Set-DevSecret -App $App -Key $Key -Value $value -Force:$Force
 }
 catch {
