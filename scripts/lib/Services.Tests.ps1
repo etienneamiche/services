@@ -475,7 +475,8 @@ exit 0
         $r.Replaced | Should -BeFalse
         $log = Read-SopsLog $h
         @($log.args)[0..2] | Should -Be @('set', '--value-stdin', 'secrets/dev/carnet.sops.yaml')
-        @($log.args)[3] | Should -Match 'Db__Password'
+        # L'interpréteur de commandes du sops factice (.cmd) retire les guillemets : seuls les crochets et le nom exact restent sûrs.
+        @($log.args)[3] | Should -Match '^\["?Db__Password"?\]$'
         $log.stdin | ConvertFrom-Json | Should -Be 'valeur "factice" é'
         Get-DevSecretKeys -File (Join-Path $dir 'carnet.sops.yaml') | Should -Be @('Db__Password', 'Autre')
     }
