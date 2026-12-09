@@ -354,6 +354,139 @@ function Get-LibPackage {
     [pscustomobject]@{ Id = $Id; Registry = $registry; Path = $path; Version = "$version"; Tag = "$Id-v$version" }
 }
 
+function New-DevSecretValue {
+    # Valeur aléatoire de $Bytes octets (générateur cryptographique), en base64url sans remplissage.
+    param([ValidateRange(16, 128)] [int] $Bytes = 32)
+    $buffer = [byte[]]::new($Bytes)
+    [Security.Cryptography.RandomNumberGenerator]::Fill($buffer)
+    $value = [Convert]::ToBase64String($buffer).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+    [Array]::Clear($buffer)
+    ConvertTo-SecureString -String $value -AsPlainText -Force
+}
+
+function Get-DevSecretKeys {
+    # Noms des clés d'un fichier SOPS de secrets de dev : sops chiffre les valeurs, pas les noms.
+    param([Parameter(Mandatory)] [string] $File)
+    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return @() }
+    @(Get-DevSecretEntries -Lines (Get-Content -LiteralPath $File)).Key
+}
+
+function Get-DevSecretEntries {
+    # Clés de premier niveau d'un fichier SOPS YAML (hors section sops), entre guillemets ou non,
+    # et si leur valeur est chiffrée (ENC[…]).
+    param([AllowEmptyCollection()] [string[]] $Lines = @())
+    foreach ($line in $Lines) {
+        if ($line -match '^(?:"([^"]+)"|''([^'']+)''|([^\s#:"''][^:]*?))\s*:(.*)$') {
+            $key = @($Matches[1], $Matches[2], $Matches[3]) | Where-Object { $_ } | Select-Object -First 1
+            if ($key -ceq 'sops') { continue }
+            [pscustomobject]@{ Key = $key; Encrypted = $Matches[4] -match '^\s*ENC\[' }
+        }
+    }
+}
+
+function Read-DevSecretValue {
+    # Saisie masquée d'une valeur, deux fois. $Reader (prompt → SecureString) remplace Read-Host dans les tests.
+    param(
+        [Parameter(Mandatory)] [string] $Key,
+        [scriptblock] $Reader = { param($Prompt) Read-Host -AsSecureString $Prompt }
+    )
+    $value = & $Reader "Valeur de $Key (saisie masquée)"
+    if ($null -eq $value -or $value.Length -eq 0) { throw "valeur vide : rien n'est écrit." }
+    $again = & $Reader 'Encore une fois'
+    if ([Net.NetworkCredential]::new('', $value).Password -cne [Net.NetworkCredential]::new('', $again).Password) {
+        throw "les deux saisies diffèrent : rien n'est écrit."
+    }
+    $value
+}
+
+function Assert-DevSecretTarget {
+    # Vérifie qu'un secret de dev peut s'écrire (nom d'app, nom de clé, homelab, sops, clé existante),
+    # avant même de demander sa valeur. Rend le fichier visé.
+    param(
+        [Parameter(Mandatory)] [string] $App,
+        [Parameter(Mandatory)] [string] $Key,
+        [switch] $Force,
+        [string] $Homelab = (Join-Path (Get-ServicesRoot) 'homelab')
+    )
+    if ($App -cnotmatch '^[a-z][a-z0-9-]*\z') { throw "« $App » n'est pas un nom d'app : minuscules, chiffres et tirets, en commençant par une lettre." }
+    if ($Key -cnotmatch '^[A-Za-z_][A-Za-z0-9_]*\z') {
+        throw "« $Key » n'est pas un nom de variable d'environnement : lettres, chiffres et _, sans chiffre en tête (ex. ConnectionStrings__Default)."
+    }
+    if ($Key -ieq 'sops') { throw "« sops » est réservé aux métadonnées du fichier chiffré." }
+    # sops laisse en clair les clés au suffixe _unencrypted ; YAML met entre guillemets ses mots réservés.
+    if ($Key -imatch '_unencrypted\z') { throw "« $Key » : sops laisserait en clair une clé au suffixe _unencrypted." }
+    if ($Key -imatch '^(y|yes|n|no|true|false|on|off|null)\z') { throw "« $Key » est un mot réservé de YAML : choisir un autre nom." }
+    if (-not (Test-Path -LiteralPath (Join-Path $Homelab '.sops.yaml') -PathType Leaf)) {
+        throw "$Homelab n'a pas de .sops.yaml : homelab non cloné (pull-all.ps1), ou pas encore de clé de poste (add-workstation-key.ps1)."
+    }
+    if (-not (Get-Command sops -ErrorAction SilentlyContinue)) { throw "sops est introuvable : il s'installe avec le profil admin de setup-workstation.ps1." }
+
+    $relative = "secrets/dev/$App.sops.yaml"
+    $file = Join-Path $Homelab 'secrets' 'dev' "$App.sops.yaml"
+    $exists = Test-Path -LiteralPath $file -PathType Leaf
+    $keys = @(Get-DevSecretKeys -File $file)
+    # Variables d'environnement Windows et configuration .NET ignorent la casse : deux clés qui ne
+    # diffèrent que par elle se masqueraient au lancement.
+    $clash = @($keys | Where-Object { $_ -ieq $Key -and $_ -cne $Key })
+    if ($clash) { throw "$relative contient déjà $($clash[0]), qui ne diffère de $Key que par la casse : garder un seul nom." }
+    $replaced = $Key -cin $keys
+    if ($replaced -and -not $Force) { throw "$Key existe déjà dans $relative : -Force pour le remplacer." }
+    [pscustomobject]@{ File = $file; Relative = $relative; Exists = $exists; Replaced = $replaced }
+}
+
+function Set-DevSecret {
+    # Écrit un secret de dev dans homelab/secrets/dev/<App>.sops.yaml. La valeur ne passe que par
+    # l'entrée standard de sops : ni fichier en clair, ni ligne de commande, ni affichage.
+    # Un nouveau fichier est chiffré selon homelab/.sops.yaml (clés publiques seules) ; ajouter une
+    # clé à un fichier existant demande la clé age du poste, comme toute édition sops.
+    param(
+        [Parameter(Mandatory)] [string] $App,
+        [Parameter(Mandatory)] [string] $Key,
+        [Parameter(Mandatory)] [securestring] $Value,
+        [switch] $Force,
+        [string] $Homelab = (Join-Path (Get-ServicesRoot) 'homelab')
+    )
+    $target = Assert-DevSecretTarget -App $App -Key $Key -Force:$Force -Homelab $Homelab
+    $relative, $file, $exists, $replaced = $target.Relative, $target.File, $target.Exists, $target.Replaced
+
+    $plain = [Net.NetworkCredential]::new('', $Value).Password
+    if ([string]::IsNullOrEmpty($plain)) { throw "valeur vide pour $Key." }
+    $OutputEncoding = [Text.UTF8Encoding]::new($false)
+    Push-Location -LiteralPath $Homelab
+    try {
+        if ($exists) {
+            $before = [IO.File]::ReadAllBytes($file)
+            ConvertTo-Json -InputObject $plain -Compress | sops set --value-stdin $relative "[$(ConvertTo-Json -InputObject $Key -Compress)]"
+            if ($LASTEXITCODE -ne 0) { throw "sops set a échoué (code $LASTEXITCODE) : $relative est inchangé." }
+            $plaintext = @(Get-DevSecretEntries -Lines (Get-Content -LiteralPath $file) | Where-Object { -not $_.Encrypted })
+            if ($plaintext) {
+                [IO.File]::WriteAllBytes($file, $before)
+                throw "sops a laissé en clair $($plaintext.Key -join ', ') (règle de .sops.yaml ?) : $relative est remis comme avant."
+            }
+        }
+        else {
+            # Le fichier chiffré n'est écrit qu'une fois sops réussi : jamais de fichier partiel.
+            $document = ConvertTo-Json -InputObject ([ordered]@{ $Key = $plain }) -Compress
+            $encrypted = $document | sops encrypt --filename-override $relative --input-type json --output-type yaml
+            if ($LASTEXITCODE -ne 0) { throw "sops encrypt a échoué (code $LASTEXITCODE) : $relative n'est pas créé." }
+            $text = (@($encrypted) -join "`n") + "`n"
+            if ($text -cnotmatch '(?m)^sops:') { throw "sops encrypt n'a pas rendu de fichier chiffré : $relative n'est pas créé." }
+            $plaintext = @(Get-DevSecretEntries -Lines @($encrypted) | Where-Object { -not $_.Encrypted })
+            if ($plaintext -or -not @(Get-DevSecretEntries -Lines @($encrypted))) {
+                throw "sops encrypt a laissé une valeur en clair (règle de .sops.yaml ?) : $relative n'est pas créé."
+            }
+            New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
+            [IO.File]::WriteAllText($file, $text, [Text.UTF8Encoding]::new($false))
+        }
+    }
+    finally {
+        Pop-Location
+        $plain = $null
+    }
+    [pscustomobject]@{ File = $file; Relative = $relative; Key = $Key; Created = -not $exists; Replaced = $replaced }
+}
+
 Export-ModuleMember -Function Get-ServicesRoot, Read-ReposConfig, Update-SessionPath, Get-ToolVersion, Get-UpgradeHint,
     Test-ProjectName, Resolve-ProjectArchi, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
+    New-DevSecretValue, Get-DevSecretKeys, Get-DevSecretEntries, Read-DevSecretValue, Assert-DevSecretTarget, Set-DevSecret,
     Get-DeclaredFrontPort, Get-DeclaredBackPort, Get-PortUsage, Get-NextPortBlock, Get-ProjectPorts, Test-PortRegistry

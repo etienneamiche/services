@@ -474,6 +474,7 @@ Objectif : mettre aux normes un site développé à côté, **sans tout refaire*
 |---|---|
 | `setup-workstation.ps1` | Idempotent, et suit `STARTUP.md`. Profil `dev` : outils de développement, sans accès à l'infra. Profil `admin` : en plus `sops`, `age`, `kubectl`, `tofu`, les outils du lint d'infra (`tflint`, `kubeconform`, `yamllint`, et `ansible-lint` dans WSL à côté d'Ansible), et une clé age **propre au poste** |
 | `add-workstation-key.ps1` | Ajoute la clé publique d'un poste dans `homelab/.sops.yaml`, puis lance `sops updatekeys`. Il y a ainsi plusieurs clés, une par poste |
+| `secret-new.ps1` / `secret-set.ps1` | Écrivent un secret de dev dans `homelab/secrets/dev/<app>.sops.yaml`, valeur générée ou saisie masquée (§17). La valeur ne passe que par l'entrée standard de `sops` : ni fichier en clair, ni affichage, ni ligne de commande. Une clé existante ne se remplace qu'avec `-Force`. Le résultat se commite dans `homelab` par une PR |
 | `pull-all.ps1` | Clone les dépôts manquants et fait un `pull --ff-only` partout. Signale les dépôts modifiés ou en avance |
 | `github-setup.ps1` | Idempotent. Pose les labels communs sur chaque dépôt actif et le ruleset de `main` sur `harness`, les templates et `libs`, et crée le GitHub Project unique avec ses colonnes (§7) |
 | `new-project.ps1` | Étape 5 de `/start-project` (le socle, §9). Refuse une archi absente de la liste (§3). Attribue le bloc de ports suivant (§3). Lance aussi **`codegraph init`** |
@@ -544,7 +545,9 @@ Défense en profondeur. Aucune couche ne suffit seule, mais ensemble elles couvr
 **Gérer les secrets au quotidien :**
 - **toi** : `sops homelab/secrets/<app>.sops.yaml` ouvre le fichier déchiffré dans ton éditeur et le rechiffre à la fermeture. Tout est versionné dans Git ;
 - **un agent ne voit jamais un secret**, mais peut en créer : `scripts/secret-new.ps1 -App <app> -Key <clé> -Generate` génère une valeur aléatoire et l'écrit chiffrée **sans jamais l'afficher** (mot de passe interne, clé entre services) ;
-- **un secret venu de l'extérieur** (jeton GitHub, client Google) : `scripts/secret-set.ps1 -App <app> -Key <clé>` te demande la valeur en saisie masquée. L'agent te dit quoi lancer.
+- **un secret venu de l'extérieur** (jeton GitHub, client Google) : `scripts/secret-set.ps1 -App <app> -Key <clé>` te demande la valeur en saisie masquée, deux fois. L'agent te dit quoi lancer.
+
+Ces deux scripts écrivent les **secrets de dev** dans `homelab/secrets/dev/<app>.sops.yaml`. La clé est le nom de la variable d'environnement que l'app lit (`ConnectionStrings__Default`). Au lancement, le `scripts/launch.ps1` de l'app, posé par le harness, passe sa commande par `sops exec-env` : les valeurs n'arrivent que dans l'environnement du processus. Le fichier modifié se commite dans `homelab` par une PR. Un poste `dev`, sans `sops` ni `homelab`, lance l'app sans secret.
 
 **Pas de coffre-fort hébergé** (Vault, OpenBao, Infisical) : pour un seul humain et un cluster à un nœud, ce serait une panne possible de plus pour peu de gain. À reconsidérer par `/evolve` s'il y a un jour plusieurs personnes avec des droits différents, ou un besoin de rotation automatique (OpenBao).
 
