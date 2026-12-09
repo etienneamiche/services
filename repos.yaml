@@ -46,7 +46,7 @@ repos:
   - name: template-dotnet
     kind: template
     visibility: public
-    status: planned        # phase 6
+    status: active         # phase 6
 
   - name: template-python
     kind: template

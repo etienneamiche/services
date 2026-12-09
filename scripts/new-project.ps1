@@ -8,29 +8,35 @@
       1. contrôles, avant toute écriture : nom libre (repos.yaml, disque, GitHub), archi acceptée,
          outils présents ;
       2. git init, harness (Copier, dernier tag, kind app et modules déduits de l'archi) à la racine,
-         template-react (dernier tag) dans frontend/, puis pnpm install ;
+         puis chaque brique de l'archi (dernier tag) : template-react dans frontend/ et pnpm install,
+         template-dotnet dans backend/ ;
       3. premier commit sur main, branche develop (gitflow) ;
       4. codegraph init ;
       5. sauf -Local : dépôt GitHub privé, main et develop poussées, develop par défaut, entrée dans
-         repos.yaml (archi, thème et ports), labels et Project par github-setup.ps1.
+         repos.yaml (archi, thème s'il y a un front, et ports), labels et Project par github-setup.ps1.
 
     Ports : le premier bloc libre de 10 ports à partir de 5200 (front +0, back +1, db +2, cadrage §3),
     hors des ports de repos.yaml et de ceux des projets -Local présents sur le disque. Aucun port ne se choisit à la main.
 
-    Phase 5 : seule l'archi « React seul » existe (cadrage §3). Les autres sont refusées.
+    Archis disponibles : « React seul » et « .NET seul » (cadrage §3). Les autres sont refusées.
     En cas d'échec, le script dit à quelle étape il s'est arrêté et ce qui est déjà fait ;
     il ne supprime rien.
 
 .PARAMETER Name
     Nom du projet et du dépôt : minuscules, chiffres et tirets.
 .PARAMETER Theme
-    Thème de @marblestudio/ui, fixé à la création (cadrage §11).
+    Thème de @marblestudio/ui, fixé à la création (cadrage §11). Sans effet pour une app sans front.
+.PARAMETER Frontend
+    react (par défaut) ou none.
+.PARAMETER Backend
+    none (par défaut) ou dotnet ; python est en réserve.
 .PARAMETER Local
     S'arrête avant GitHub et repos.yaml (essais). Le projet reste lançable par launch.ps1 <Name>.
 
 .EXAMPLE
     ./scripts/new-project.ps1 -Name carnet -Description "Carnet de recettes partagé" -Theme app
     ./scripts/new-project.ps1 -Name essai -Local
+    ./scripts/new-project.ps1 -Name factures-api -Frontend none -Backend dotnet -Description "API des factures"
     ./scripts/new-project.ps1 -Name carnet -WhatIf
 #>
 [CmdletBinding(SupportsShouldProcess)]
@@ -60,6 +66,7 @@ $owner = $config.owner
 $path = Join-Path $root $Name
 $harnessSource = "gh:$owner/harness"
 $reactSource = "gh:$owner/template-react"
+$dotnetSource = "gh:$owner/template-dotnet"
 
 function Stop-NewProject([string] $Message) {
     Write-Host $Message -ForegroundColor Red
@@ -77,7 +84,8 @@ catch { Stop-NewProject $_.Exception.Message }
 $portErrors = @(Test-PortRegistry -Config $config -Root $root | Where-Object Level -eq 'FAIL')
 if ($portErrors) { Stop-NewProject "Registre des ports en erreur : $($portErrors.Message -join ' ')" }
 
-$tools = @('git', 'copier', 'pnpm', 'codegraph') + @(if (-not $Local) { 'gh' })
+$tools = @('git', 'copier', 'codegraph') + @(if ($archi.Frontend -eq 'react') { 'pnpm' }) +
+    @(if ($archi.Backend -eq 'dotnet') { 'dotnet' }) + @(if (-not $Local) { 'gh' })
 $missing = @($tools | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) })
 if ($missing) { Stop-NewProject "Outils absents : $($missing -join ', '). Lancer scripts/setup-workstation.ps1." }
 
@@ -100,6 +108,7 @@ $steps = [ordered]@{
     Harness  = 'harness (Copier, dernier tag)'
     React    = 'template-react dans frontend/ (Copier, dernier tag)'
     Install  = 'pnpm install (frontend/)'
+    Dotnet   = 'template-dotnet dans backend/ (Copier, dernier tag)'
     Commit   = 'premier commit, puis branche develop'
     Index    = 'codegraph init'
     Repo     = "dépôt GitHub privé $owner/$Name"
@@ -108,6 +117,8 @@ $steps = [ordered]@{
     Setup    = 'labels et Project (github-setup.ps1)'
 }
 if ($Local) { foreach ($k in 'Repo', 'Push', 'Entry', 'Setup') { $steps.Remove($k) } }
+if ($archi.Frontend -ne 'react') { foreach ($k in 'React', 'Install') { $steps.Remove($k) } }
+if ($archi.Backend -ne 'dotnet') { $steps.Remove('Dotnet') }
 $done = [System.Collections.Generic.List[string]]::new()
 $current = ''
 
@@ -136,21 +147,40 @@ try {
             $harnessSource $path
     }
 
-    Invoke-Step $steps.React {
-        copier copy --quiet --trust --defaults `
-            --data "project_name=$Name" --data "theme=$Theme" --data "port=$($ports.front)" `
-            $reactSource (Join-Path $path 'frontend')
+    if ($steps.Contains('React')) {
+        Invoke-Step $steps.React {
+            copier copy --quiet --trust --defaults `
+                --data "project_name=$Name" --data "theme=$Theme" --data "port=$($ports.front)" `
+                $reactSource (Join-Path $path 'frontend')
+        }
+
+        Invoke-Step $steps.Install { pnpm --dir (Join-Path $path 'frontend') install }
     }
 
-    Invoke-Step $steps.Install { pnpm --dir (Join-Path $path 'frontend') install }
+    if ($steps.Contains('Dotnet')) {
+        Invoke-Step $steps.Dotnet {
+            copier copy --quiet --trust --defaults `
+                --data "project_name=$Name" --data "port=$($ports.back)" `
+                $dotnetSource (Join-Path $path 'backend')
+        }
+    }
 
     Invoke-Step $steps.Commit {
-        $versions = foreach ($answers in '.copier-answers.harness.yml', 'frontend/.copier-answers.react.yml') {
-            (Get-Content (Join-Path $path $answers) | Select-String '^_commit:\s*(\S+)').Matches.Groups[1].Value
+        # Le message cite la version de chaque brique : harness v0.6.4, template-dotnet v0.1.0…
+        $sources = [ordered]@{
+            'harness'         = '.copier-answers.harness.yml'
+            'template-react'  = 'frontend/.copier-answers.react.yml'
+            'template-dotnet' = 'backend/.copier-answers.dotnet.yml'
+        }
+        $versions = foreach ($brick in $sources.Keys) {
+            $answers = Join-Path $path $sources[$brick]
+            if (Test-Path -LiteralPath $answers) {
+                "$brick $((Get-Content $answers | Select-String '^_commit:\s*(\S+)').Matches.Groups[1].Value)"
+            }
         }
         git -C $path add --all
         if ($LASTEXITCODE -ne 0) { return }
-        git -C $path commit --quiet -m "chore: create project from harness $($versions[0]) and template-react $($versions[1])"
+        git -C $path commit --quiet -m "chore: create project from $($versions -join ' and ')"
         if ($LASTEXITCODE -ne 0) { return }
         git -C $path switch --quiet --create develop
     }
@@ -200,12 +230,17 @@ catch {
 
 if ($WhatIfPreference) { exit 0 }
 
-Write-Host "`nProjet $Name créé dans $path (archi « $($archi.Name) », thème $Theme)." -ForegroundColor Green
+$themeNote = if ($archi.Frontend -ne 'none') { ", thème $Theme" } else { '' }
+Write-Host "`nProjet $Name créé dans $path (archi « $($archi.Name) »$themeNote)." -ForegroundColor Green
 if ($Local) {
     Write-Host 'Mode -Local : ni dépôt GitHub, ni entrée dans repos.yaml (son port reste pris tant que le dossier existe).'
 }
 else {
     Write-Host 'repos.yaml a changé : à commiter dans services.'
 }
-Write-Host "Lancer : ./scripts/launch.ps1 $Name (front sur http://localhost:$($ports.front))"
+$urls = @(
+    if ($ports.Contains('front')) { "front sur http://localhost:$($ports.front)" }
+    if ($ports.Contains('back')) { "API sur http://localhost:$($ports.back), Scalar sur /scalar/" }
+) -join ', '
+Write-Host "Lancer : ./scripts/launch.ps1 $Name ($urls)"
 exit 0

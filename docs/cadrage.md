@@ -117,7 +117,7 @@ Copier ne compose pas plusieurs templates de lui-même. C'est `new-project.ps1` 
 - **Le harness ne connaît que ses `modules`.** `new-project.ps1` les déduit de `archi` (`frontend: react` → `react`, `backend: dotnet` → `dotnet`…). Le harness ne lit pas `archi`.
 - **Les briques se parlent par des questions cachées** (`when: false`) de chaque template : `has_frontend`, `has_backend`, `api` (`openapi` · `none`), `auth`, les ports. Par exemple, front + back donne `api: openapi` et un client généré côté React, et front seul donne `api: none`.
 - **Chaque fichier a un seul propriétaire.** Un template n'écrit que dans son dossier. Les fichiers communs à la racine (`scripts/launch.ps1`, `scripts/test.ps1`, CI, `.gitignore`) viennent du harness, qui les construit à partir des `module.json` des modules présents. Postgres est une option de `template-dotnet` : son `docker-compose` vit dans `backend/`, et le module `dotnet` le démarre au lancement.
-- **Les ports locaux viennent d'un registre**, la clé `ports` de chaque app dans `repos.yaml`. Chaque app reçoit un bloc de 10 ports à partir de 5200 : `front` au premier, `back` au deuxième, `db` (le Postgres de Docker) au troisième, le reste en réserve. `new-project.ps1` prend le premier bloc libre, en comptant les projets `-Local` présents sur le disque, et passe ses ports aux templates. Ni l'utilisateur ni un agent ne choisissent un port. Le doctor racine signale un port pris deux fois, un bloc mal formé, ou un front qui ne démarre pas sur son port. Les domaines et l'exposition d'une app déployée sont dans le dépôt privé `homelab` (tableau « Apps » de `docs/adressage.md`) ; la page d'état locale réunit les deux.
+- **Les ports locaux viennent d'un registre**, la clé `ports` de chaque app dans `repos.yaml`. Chaque app reçoit un bloc de 10 ports à partir de 5200 : `front` au premier, `back` au deuxième, `db` (le Postgres de Docker) au troisième, le reste en réserve. `new-project.ps1` prend le premier bloc libre, en comptant les projets `-Local` présents sur le disque, et passe ses ports aux templates. Ni l'utilisateur ni un agent ne choisissent un port. Le doctor racine signale un port pris deux fois, un bloc mal formé, ou un front ou un back qui ne démarre pas sur son port. Les domaines et l'exposition d'une app déployée sont dans le dépôt privé `homelab` (tableau « Apps » de `docs/adressage.md`) ; la page d'état locale réunit les deux.
 - **Une brique s'ajoute après coup** : `new-project.ps1 -Add <brique>` applique le template dans son dossier, met à jour les `modules` du harness (`copier update --data`) et le bloc `archi`. Passer de « .NET seul » à « .NET + React » ne crée pas de nouveau projet. Ce mode arrive en phase 6, avec le deuxième template. Dès la phase 5, `template-react` a ses questions cachées.
 - **Chaque archi de la liste est testée** : générée, lancée, et validée par le doctor (critères des phases 5 à 7 ; « Python + React » à sa sortie de réserve, voir la roadmap ; puis la CI de `harness` en phase 10).
 
@@ -196,10 +196,11 @@ services/docs/catalog/
 │                          · budget : RAM et CPU réservés et libres par cluster
 │                          · apps existantes : archi, cluster, exposition (repos.yaml)
 ├── CAPABILITIES.md     ← GÉNÉRÉ : la même chose, lisible
-├── rules.md            ← écrit à la main : règles d'affectation (ex. « une app ne va
-│                          sur le VPS que si elle doit survivre à une coupure de la maison »)
-└── adr/                ← décisions d'architecture de l'écosystème (une par fichier)
+└── rules.md            ← écrit à la main : règles d'affectation (ex. « une app ne va
+                           sur le VPS que si elle doit survivre à une coupure de la maison »)
 ```
+
+Les décisions d'architecture de l'écosystème sont à part, dans `services/docs/adr/` (une par fichier, numérotées).
 
 `build-catalog.ps1` est relancé par `pull-all.ps1` et à chaque release du harness, d'un template ou de `libs`. L'architecte raisonne donc toujours sur l'état réel, pas sur un souvenir.
 
@@ -508,7 +509,7 @@ Objectif : un besoin nouveau (une techno, une dépendance, un service de platefo
 ### Le circuit
 
 1. **Détection.** Pendant `/start-project` ou `/spec`, l'architecte compare le besoin au catalogue. Si le besoin n'est pas couvert (Redis, stockage S3, tâches planifiées, envoi d'emails, nouveau langage…), il le signale au lieu de le contourner. `/retro` et `/integrate` remontent aussi ce genre de manque.
-2. **Décision.** `/evolve <besoin>` rédige un **ADR** dans `services/docs/catalog/adr/` : le besoin, les options, la recommandation, les dépôts touchés. Tu valides.
+2. **Décision.** `/evolve <besoin>` rédige un **ADR** dans `services/docs/adr/` : le besoin, les options, la recommandation, les dépôts touchés. Tu valides.
 3. **Réalisation.** Une issue `harness-update` ou `infra` par dépôt concerné, puis une PR dans chacun : un module dans `harness`, une option dans un template, une option dans le chart générique de `homelab`, un paquet dans `libs`.
 4. **Diffusion.** Les releases suivent, le catalogue est régénéré, et les projets récupèrent l'évolution par `harness-sync` ou `template-sync`.
 
@@ -596,7 +597,7 @@ Voir [`ROADMAP.md`](ROADMAP.md) : 12 phases, chacune avec ses livrables, ses tes
 | Langues | Code et Git (commits, CHANGELOG) en anglais ; docs, issues, PR et interfaces en français. i18n dès le départ |
 | Modules du harness | `react`, `dotnet`, `python`, `game` : un projet reçoit ceux de ses stacks. `infra` est réservé au dépôt d'infrastructure, `homelab` |
 | Front | Options `api` (`openapi` · `none`), `auth` (`none` · `forward-auth` · `oidc`), `google`, `realtime`. Le front n'appelle jamais une API tierce : il passe par son backend |
-| Backend .NET | Controller → Service → Dal / Clients, en projets séparés. **Database-first** : schéma en SQL, migrations **DbUp** (`NNNN.<issue>.<slug>.sql`), code EF généré par l'agent `db-ops` |
+| Backend .NET | Minimal APIs en tranches verticales (`Features/<Sujet>/<Action>/`), garde-fou par un test d'architecture NetArchTest (ADR 0001). **Database-first** : schéma en SQL, migrations **DbUp** (`NNNN.<issue>.<slug>.sql`), code EF généré par l'agent `db-ops` |
 | Migrations en prod | Une image de migration par app, lancée dans le cluster par un Job ArgoCD *PreSync*. La CI n'accède jamais à la base |
 | Python | Petits modules uniquement (traitements longs, services internes). Pas de Postgres : au-delà, c'est un backend .NET |
 | Utilisateurs et droits | `ICurrentUser` ; rôles = groupes Authentik `<app>-<rôle>`, traduits en permissions par l'app ; impersonation par l'en-tête `X-Impersonate-User`, avec audit, et « Naviguer en tant que » dans le front |
