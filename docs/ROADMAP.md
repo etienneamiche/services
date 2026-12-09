@@ -258,7 +258,7 @@ Release **v0.3.0**.
 ## Phase 6 — .NET et secrets de dev
 
 **Livrables**
-- `template-dotnet` (Controller → Service → Dal / Clients, test d'architecture, `scripts/db.ps1` pour `db-ops`).
+- `template-dotnet` : minimal APIs en tranches verticales (ADR 0001), test d'architecture NetArchTest, `scripts/db.ps1` pour `db-ops`.
 - Les options `postgres` (Docker en local, migrations DbUp) et `auth`, avec auth désactivée en local.
 - Les options de `template-react` qui demandent un backend : `api: openapi` (client Orval et TanStack Query, généré depuis la spécification OpenAPI du back), `auth` (`forward-auth`, `oidc`) et `google`.
 - **Dans `libs`** : `MarbleStudio.Hosting` (logs, OpenTelemetry, Problem Details, sondes, validation, authentification, `ICurrentUser`, permissions, impersonation, `ServiceResult<T>`), et l'**exécutable de migration DbUp** (image commune). **Publiés par la CI de `libs`**, avancée de la phase 10 : les paquets sur **npm et nuget.org** en *trusted publishing* (cadrage §14), l'image de migration sur GHCR, rendue publique. Ces registres se lisent sans jeton : ni la CI des apps ni le profil `dev` n'ont besoin d'un secret pour les installer. `release-lib.ps1` (cadrage §14) tague un paquet, et la CI le publie. La portée npm `@marblestudio` se réserve avant la première publication, et le préfixe NuGet `MarbleStudio` se demande à nuget.org, qui peut le refuser. Si le *trusted publishing* d'un registre exige un paquet qui existe déjà, sa première version se publie à la main.

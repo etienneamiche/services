@@ -62,9 +62,10 @@ function Get-UpgradeHint {
 
 # --- Projets : new-project.ps1 et launch.ps1 ------------------------------------------
 
-# Archis acceptées par new-project.ps1 (cadrage §3). Les autres lignes du tableau arrivent en phase 6.
+# Archis acceptées par new-project.ps1 (cadrage §3). Les autres lignes du tableau arrivent au fil de la phase 6.
 $script:AcceptedArchis = @(
     [ordered]@{ Name = 'React seul'; Frontend = 'react'; Backend = 'none'; Postgres = $false; Auth = 'none'; Modules = @('react') }
+    [ordered]@{ Name = '.NET seul'; Frontend = 'none'; Backend = 'dotnet'; Postgres = $false; Auth = 'none'; Modules = @('dotnet') }
 )
 
 # Types de dépôt qui reçoivent scripts/launch.ps1 du harness (même condition que son dossier dans le template).
@@ -101,16 +102,17 @@ function Resolve-ProjectArchi {
     } | Select-Object -First 1
     if (-not $match) {
         $names = ($script:AcceptedArchis | ForEach-Object { "« $($_.Name) »" }) -join ', '
-        throw "Archi non disponible (frontend: $Frontend, backend: $Backend, postgres: $($Postgres.ToString().ToLower()), auth: $Auth) : seule $names existe en phase 5, les autres arrivent en phase 6."
+        throw "Archi non disponible (frontend: $Frontend, backend: $Backend, postgres: $($Postgres.ToString().ToLower()), auth: $Auth) : seules $names existent pour l'instant, les autres arrivent en phase 6."
     }
     $match
 }
 
 function Format-RepoEntry {
     # Entrée repos.yaml d'une app créée par new-project.ps1, ajoutée en texte pour garder les commentaires du fichier.
+    # Le thème n'est écrit que pour une app qui a un front (cadrage §11).
     param(
         [Parameter(Mandatory)] [string] $Name,
-        [Parameter(Mandatory)] [string] $Theme,
+        [string] $Theme,
         [Parameter(Mandatory)] $Archi,
         [System.Collections.IDictionary] $Ports
     )
@@ -119,7 +121,7 @@ function Format-RepoEntry {
         '    kind: app'
         '    visibility: private'
         '    status: active'
-        "    theme: $Theme"
+        if ($Archi.Frontend -ne 'none') { "    theme: $Theme" }
         "    archi: { frontend: $($Archi.Frontend), backend: $($Archi.Backend), postgres: $($Archi.Postgres.ToString().ToLower()), auth: $($Archi.Auth) }"
     )
     if ($Ports -and $Ports.Count) {
@@ -152,6 +154,15 @@ function Get-DeclaredFrontPort {
         return 5173
     }
     $null
+}
+
+function Get-DeclaredBackPort {
+    # Port de l'API que le dossier d'une app déclare (réponse port de template-dotnet), ou $null s'il n'a pas de back connu.
+    param([Parameter(Mandatory)] [string] $Path)
+    $answers = Join-Path $Path 'backend' '.copier-answers.dotnet.yml'
+    if (-not (Test-Path -LiteralPath $answers -PathType Leaf)) { return $null }
+    $m = Select-String -LiteralPath $answers -Pattern '^port:\s*(\d+)\s*$' | Select-Object -First 1
+    if ($m) { [int] $m.Matches[0].Groups[1].Value }
 }
 
 function Get-PortShapeProblem {
@@ -194,8 +205,10 @@ function Get-PortUsage {
     $known = @($Config.repos | ForEach-Object { Get-RepoPath $_ $Root })
     foreach ($dir in Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue) {
         if ($dir.FullName.TrimEnd('\', '/') -in $known) { continue }
-        $port = Get-DeclaredFrontPort -Path $dir.FullName
-        if ($port) { [pscustomobject]@{ Repo = $dir.Name; Brick = 'front'; Port = $port; Source = 'disque' } }
+        $front = Get-DeclaredFrontPort -Path $dir.FullName
+        if ($front) { [pscustomobject]@{ Repo = $dir.Name; Brick = 'front'; Port = $front; Source = 'disque' } }
+        $back = Get-DeclaredBackPort -Path $dir.FullName
+        if ($back) { [pscustomobject]@{ Repo = $dir.Name; Brick = 'back'; Port = $back; Source = 'disque' } }
     }
 }
 
@@ -229,8 +242,8 @@ function New-PortProblem([string] $Level, [string] $Message) { [pscustomobject]@
 
 function Test-PortRegistry {
     # Problèmes du registre des ports : clé ports illisible, brique inconnue, ports hors de leur bloc, port pris deux fois,
-    # front qui ne démarre pas sur le port de repos.yaml. Renvoie des objets { Level ; Message }, rien si tout va bien :
-    # FAIL pour une erreur du registre, WARN pour un front pas encore passé sur son port.
+    # front ou back qui ne démarre pas sur le port de repos.yaml. Renvoie des objets { Level ; Message }, rien si tout va bien :
+    # FAIL pour une erreur du registre, WARN pour une brique pas encore passée sur son port.
     param(
         [Parameter(Mandatory)] $Config,
         [string] $Root = (Get-ServicesRoot)
@@ -253,12 +266,15 @@ function Test-PortRegistry {
         New-PortProblem FAIL "port $($group.Name) pris plusieurs fois : $(($group.Group | ForEach-Object { "$($_.Repo) ($($_.Brick), $($_.Source))" }) -join ', ')."
     }
     foreach ($repo in $Config.repos) {
-        if (-not $repo.ContainsKey('ports') -or (Get-PortShapeProblem -Repo $repo) -or -not $repo.ports.Contains('front')) { continue }
+        if (-not $repo.ContainsKey('ports') -or (Get-PortShapeProblem -Repo $repo)) { continue }
         $path = Get-RepoPath $repo $Root
         if (-not (Test-Path -LiteralPath $path -PathType Container)) { continue }
-        $declared = Get-DeclaredFrontPort -Path $path
-        if ($declared -and $declared -ne [int] $repo.ports.front) {
-            New-PortProblem WARN "$($repo.name) : le front démarre sur $declared, repos.yaml lui donne $($repo.ports.front)."
+        foreach ($brick in 'front', 'back') {
+            if (-not $repo.ports.Contains($brick)) { continue }
+            $declared = if ($brick -eq 'front') { Get-DeclaredFrontPort -Path $path } else { Get-DeclaredBackPort -Path $path }
+            if ($declared -and $declared -ne [int] $repo.ports[$brick]) {
+                New-PortProblem WARN "$($repo.name) : le $brick démarre sur $declared, repos.yaml lui donne $($repo.ports[$brick])."
+            }
         }
     }
 }
@@ -339,4 +355,4 @@ function Get-LibPackage {
 
 Export-ModuleMember -Function Get-ServicesRoot, Read-ReposConfig, Update-SessionPath, Get-ToolVersion, Get-UpgradeHint,
     Test-ProjectName, Resolve-ProjectArchi, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
-    Get-DeclaredFrontPort, Get-PortUsage, Get-NextPortBlock, Get-ProjectPorts, Test-PortRegistry
+    Get-DeclaredFrontPort, Get-DeclaredBackPort, Get-PortUsage, Get-NextPortBlock, Get-ProjectPorts, Test-PortRegistry

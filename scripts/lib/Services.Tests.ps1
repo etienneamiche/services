@@ -57,13 +57,21 @@ Describe 'Resolve-ProjectArchi' {
         $archi.Modules | Should -Be @('react')
     }
 
-    It 'refuse <Label>, qui arrive en phase 6' -ForEach @(
+    It 'accepte « .NET seul » et en déduit le module dotnet' {
+        $archi = Resolve-ProjectArchi -Frontend none -Backend dotnet
+        $archi.Name | Should -Be '.NET seul'
+        $archi.Modules | Should -Be @('dotnet')
+    }
+
+    It 'refuse <Label>, qui arrive plus tard en phase 6, en citant les archis existantes' -ForEach @(
         @{ Label = '.NET + React'; Splat = @{ Backend = 'dotnet' } }
         @{ Label = 'React + auth'; Splat = @{ Auth = 'oidc' } }
         @{ Label = 'React + BDD'; Splat = @{ Postgres = $true } }
-        @{ Label = 'sans front'; Splat = @{ Frontend = 'none'; Backend = 'python' } }
+        @{ Label = '.NET + BDD'; Splat = @{ Frontend = 'none'; Backend = 'dotnet'; Postgres = $true } }
+        @{ Label = 'Python seul'; Splat = @{ Frontend = 'none'; Backend = 'python' } }
+        @{ Label = 'ni front ni back'; Splat = @{ Frontend = 'none' } }
     ) {
-        { Resolve-ProjectArchi @Splat } | Should -Throw '*phase 6*'
+        { Resolve-ProjectArchi @Splat } | Should -Throw '*« React seul », « .NET seul »*phase 6*'
     }
 }
 
@@ -92,6 +100,18 @@ Describe 'Format-RepoEntry' {
         $repo.ports.front | Should -Be 5230
         $repo.ports.Count | Should -Be 1
     }
+
+    It 'n''écrit pas de thème pour une app sans front, et donne le port du back' {
+        Import-Module powershell-yaml
+        $archi = Resolve-ProjectArchi -Frontend none -Backend dotnet
+        $entry = Format-RepoEntry -Name 'factures' -Theme 'app' -Archi $archi -Ports (Get-ProjectPorts -Block 5240 -Archi $archi)
+        $repo = ("repos:`n$entry`n" | ConvertFrom-Yaml).repos[0]
+        $repo.ContainsKey('theme') | Should -BeFalse
+        $repo.archi.frontend | Should -Be 'none'
+        $repo.archi.backend | Should -Be 'dotnet'
+        $repo.ports.back | Should -Be 5241
+        $repo.ports.Count | Should -Be 1
+    }
 }
 
 Describe 'Ports locaux' {
@@ -99,6 +119,10 @@ Describe 'Ports locaux' {
         function New-App([string] $Root, [string] $Name, [int] $Port) {
             New-Item -ItemType Directory -Force (Join-Path $Root $Name 'frontend') | Out-Null
             Set-Content (Join-Path $Root $Name 'frontend' '.copier-answers.react.yml') "_commit: v0.1.0`nport: $Port`nproject_name: $Name"
+        }
+        function New-Api([string] $Root, [string] $Name, [int] $Port) {
+            New-Item -ItemType Directory -Force (Join-Path $Root $Name 'backend') | Out-Null
+            Set-Content (Join-Path $Root $Name 'backend' '.copier-answers.dotnet.yml') "_commit: v0.1.0`nport: $Port`nproject_name: $Name"
         }
     }
 
@@ -132,6 +156,18 @@ Describe 'Ports locaux' {
         }
     }
 
+    Context 'Get-DeclaredBackPort' {
+        It 'lit la réponse port de template-dotnet' {
+            $root = Join-Path $TestDrive 'declared-back'
+            New-Api $root 'api' 5231
+            Get-DeclaredBackPort -Path (Join-Path $root 'api') | Should -Be 5231
+        }
+
+        It 'ne trouve rien dans un dossier sans back' {
+            Get-DeclaredBackPort -Path $TestDrive | Should -BeNullOrEmpty
+        }
+    }
+
     Context 'Get-NextPortBlock' {
         It 'prend 5200 quand rien n''est pris' {
             $root = Join-Path $TestDrive 'vide'
@@ -150,6 +186,15 @@ Describe 'Ports locaux' {
             Get-NextPortBlock -Config $config -Root $root | Should -Be 5210
             $config.repos += @{ name = 'autre'; ports = @{ db = 5212 } }
             Get-NextPortBlock -Config $config -Root $root | Should -Be 5240
+        }
+
+        It 'compte le back d''un projet -Local sans front' {
+            $root = Join-Path $TestDrive 'api-local'
+            New-Api $root 'essai-api' 5201
+            Get-NextPortBlock -Config @{ repos = @() } -Root $root | Should -Be 5210
+            $usage = @(Get-PortUsage -Config @{ repos = @() } -Root $root)
+            $usage.Brick | Should -Be 'back'
+            $usage.Source | Should -Be 'disque'
         }
 
         It 'ne compte pas deux fois un dépôt dont le dossier diffère du nom' {
@@ -195,6 +240,15 @@ Describe 'Ports locaux' {
             $problem = Test-PortRegistry -Config $config -Root $root
             $problem.Level | Should -Be 'WARN'
             $problem.Message | Should -BeLike '*decale : le front démarre sur 5173, repos.yaml lui donne 5220*'
+        }
+
+        It 'signale un back qui ne démarre pas sur son port' {
+            $apiRoot = Join-Path $TestDrive 'registre-api'
+            New-Api $apiRoot 'api' 5080
+            $config = @{ repos = @(@{ name = 'api'; ports = @{ back = 5251 }; fullPath = (Join-Path $apiRoot 'api') }) }
+            $problem = Test-PortRegistry -Config $config -Root $apiRoot
+            $problem.Level | Should -Be 'WARN'
+            $problem.Message | Should -BeLike '*api : le back démarre sur 5080, repos.yaml lui donne 5251*'
         }
 
         It 'signale <Why>' -ForEach @(
