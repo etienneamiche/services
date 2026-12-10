@@ -393,9 +393,41 @@ Describe 'Get-LibPackage' {
         { Get-LibPackage -LibsPath (New-Libs $bad) -Id 'migrator' -Owner 'o' } | Should -Throw '*une image vit sous dotnet/*'
     }
 
-    It 'refuse un chemin qui remonte par ..' {
-        $bad = '{ "packages": { "hosting": { "registry": "nuget", "path": "dotnet/../dotnet/src/Hosting" } } }'
-        { Get-LibPackage -LibsPath (New-Libs $bad) -Id 'hosting' } | Should -Throw '*pas de segment ..*'
+    It 'refuse un chemin <Path> (<Registry>)' -ForEach @(
+        @{ Registry = 'npm'; Path = 'node/../node/ui' }
+        @{ Registry = 'nuget'; Path = 'dotnet/../dotnet/src/Hosting' }
+        @{ Registry = 'ghcr'; Path = 'dotnet/src/../src/Migrator' }
+        @{ Registry = 'nuget'; Path = 'dotnet/..\..\outside' }
+        @{ Registry = 'ghcr'; Path = 'dotnet\src\Migrator' }
+    ) {
+        $bad = (@{ packages = @{ p = @{ registry = $Registry; path = $Path; image = 'm' } } } | ConvertTo-Json -Depth 4)
+        { Get-LibPackage -LibsPath (New-Libs $bad) -Id 'p' -Owner 'o' } | Should -Throw '*pas de segment ..*'
+    }
+
+    It 'refuse un paquet .NET sans .csproj ou avec plusieurs (<Registry>, <Count>)' -ForEach @(
+        @{ Registry = 'nuget'; Path = 'dotnet/src/Hosting'; Count = 0 }
+        @{ Registry = 'nuget'; Path = 'dotnet/src/Hosting'; Count = 2 }
+        @{ Registry = 'ghcr'; Path = 'dotnet/src/Migrator'; Count = 0 }
+        @{ Registry = 'ghcr'; Path = 'dotnet/src/Migrator'; Count = 2 }
+    ) {
+        $root = New-Libs (@{ packages = @{ p = @{ registry = $Registry; path = $Path; image = 'm' } } } | ConvertTo-Json -Depth 4)
+        $dir = Join-Path $root $Path
+        if ($Count -eq 0) { Get-ChildItem $dir -Filter '*.csproj' | Remove-Item }
+        else { Set-Content (Join-Path $dir 'Other.csproj') '<Project />' }
+        { Get-LibPackage -LibsPath $root -Id 'p' -Owner 'o' } | Should -Throw "*un seul .csproj attendu*($Count trouvé(s))*"
+    }
+
+    It 'refuse un Dockerfile dont la casse diffère' {
+        $root = New-Libs '{ "packages": { "migrator": { "registry": "ghcr", "path": "dotnet/src/Migrator", "image": "m" } } }'
+        $dir = Join-Path $root 'dotnet' 'src' 'Migrator'
+        Remove-Item (Join-Path $dir 'Dockerfile')
+        Set-Content (Join-Path $dir 'dockerfile') 'FROM scratch'
+        { Get-LibPackage -LibsPath $root -Id 'migrator' -Owner 'o' } | Should -Throw '*Dockerfile absent*'
+    }
+
+    It 'refuse un nom d''image qui n''est pas du texte' {
+        $bad = '{ "packages": { "migrator": { "registry": "ghcr", "path": "dotnet/src/Migrator", "image": ["abc"] } } }'
+        { Get-LibPackage -LibsPath (New-Libs $bad) -Id 'migrator' -Owner 'o' } | Should -Throw '*« image » du paquet*'
     }
 
     It 'refuse un .csproj sans <Version>' {
