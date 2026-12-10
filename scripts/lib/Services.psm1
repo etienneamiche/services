@@ -309,12 +309,23 @@ function Resolve-LaunchScript {
     $launch
 }
 
+function Get-CsprojVersion([string] $Dir, [string] $Path) {
+    # Version d'un paquet .NET (NuGet ou image) : l'unique .csproj du dossier, et, comme le sed de la CI,
+    # la première ligne qui porte <Version>…</Version>, sans attribut.
+    $projects = @(Get-ChildItem -LiteralPath $Dir -Filter '*.csproj' -File)
+    if ($projects.Count -ne 1) { throw "un seul .csproj attendu dans « $Path » ($($projects.Count) trouvé(s))." }
+    Get-Content -LiteralPath $projects[0].FullName |
+        ForEach-Object { if ($_ -cmatch '<Version>(.*)</Version>') { $Matches[1] } } | Select-Object -First 1
+}
+
 function Get-LibPackage {
     # Paquet de libs déclaré dans release.json, avec la version de son manifeste et son tag <id>-v<version>.
     # Mêmes règles que le job resolve du workflow publish-libs.yml du harness.
     param(
         [Parameter(Mandatory)] [string] $LibsPath,
-        [Parameter(Mandatory)] [string] $Id
+        [Parameter(Mandatory)] [string] $Id,
+        # Propriétaire GitHub de libs : une image se publie en ghcr.io/<propriétaire>/<image>.
+        [string] $Owner
     )
     $releaseFile = Join-Path $LibsPath 'release.json'
     if (-not (Test-Path -LiteralPath $releaseFile -PathType Leaf)) { throw "release.json absent de $LibsPath : harness antérieur à v0.6.2 ?" }
@@ -326,9 +337,12 @@ function Get-LibPackage {
     $entry = $packages[$Id]
     if ($entry -isnot [System.Collections.IDictionary]) { throw "release.json : « $Id » doit déclarer registry et path." }
     $registry, $path = "$($entry['registry'])", "$($entry['path'])"
+    # Comme le workflow, qui ne connaît que « / » : une barre oblique inverse ou un segment .. sont refusés.
+    if ($path.Contains('\') -or "/$path/".Contains('/../')) { throw "chemin « $path » du paquet « $Id » : pas de segment .. ni de \ ." }
     $dir = Join-Path $LibsPath $path
     if (-not (Test-Path -LiteralPath $dir -PathType Container)) { throw "dossier « $path » du paquet « $Id » introuvable." }
 
+    $image = $null
     switch -CaseSensitive ($registry) {
         'npm' {
             if (-not $path.StartsWith('node/')) { throw "un paquet npm vit sous node/ (« $path »)." }
@@ -340,18 +354,27 @@ function Get-LibPackage {
         }
         'nuget' {
             if (-not $path.StartsWith('dotnet/')) { throw "un paquet NuGet vit sous dotnet/ (« $path »)." }
-            $projects = @(Get-ChildItem -LiteralPath $dir -Filter '*.csproj' -File)
-            if ($projects.Count -ne 1) { throw "un seul .csproj attendu dans « $path » ($($projects.Count) trouvé(s))." }
-            # Comme le sed de la CI : la première ligne qui porte <Version>…</Version>, sans attribut.
-            $version = Get-Content -LiteralPath $projects[0].FullName |
-                ForEach-Object { if ($_ -cmatch '<Version>(.*)</Version>') { $Matches[1] } } | Select-Object -First 1
+            $version = Get-CsprojVersion $dir $path
         }
-        default { throw "registre « $registry » inconnu pour « $Id » (npm ou nuget)." }
+        'ghcr' {
+            if (-not $path.StartsWith('dotnet/')) { throw "une image vit sous dotnet/ (« $path »)." }
+            # Même ordre que la CI : le .csproj unique, puis le Dockerfile, puis le nom de l'image.
+            $version = Get-CsprojVersion $dir $path
+            # Nom exact : le runner Linux distingue la casse, Test-Path sous Windows ne le fait pas.
+            if (-not @(Get-ChildItem -LiteralPath $dir -File | Where-Object Name -ceq 'Dockerfile')) { throw "Dockerfile absent de « $path »." }
+            $name = $entry['image']
+            if ($name -isnot [string] -or $name -cnotmatch '^[a-z0-9]+([._-][a-z0-9]+)*$') {
+                throw "« image » du paquet « $Id » : minuscules, chiffres, . _ et - (ex. marblestudio-migrator)."
+            }
+            if (-not $Owner) { throw "propriétaire GitHub de libs requis pour nommer l'image (-Owner)." }
+            $image = "ghcr.io/$($Owner.ToLowerInvariant())/$name"
+        }
+        default { throw "registre « $registry » inconnu pour « $Id » (npm, nuget ou ghcr)." }
     }
     if ("$version" -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') {
         throw "version « $version » du paquet « $Id » : forme attendue x.y.z ou x.y.z-suffixe."
     }
-    [pscustomobject]@{ Id = $Id; Registry = $registry; Path = $path; Version = "$version"; Tag = "$Id-v$version" }
+    [pscustomobject]@{ Id = $Id; Registry = $registry; Path = $path; Version = "$version"; Tag = "$Id-v$version"; Image = $image }
 }
 
 function New-DevSecretValue {

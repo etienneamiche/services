@@ -483,7 +483,7 @@ Objectif : mettre aux normes un site développé à côté, **sans tout refaire*
 | `build-catalog.ps1` | Régénère le catalogue de l'architecte (§5) |
 | `harness-status.ps1` | Tableau des versions (harness et templates) de chaque dépôt, comparées aux derniers tags |
 | `harness-sync.ps1` / `template-sync.ps1` | Propagation (§8) |
-| `release-lib.ps1` | Tague un paquet de `libs` (`ui-v1.2.0`…), déclaré dans `libs/release.json`, à la version de son manifeste et sur `origin/main` seulement. La CI le publie sur son registre |
+| `release-lib.ps1` | Tague un paquet de `libs` (`ui-v1.2.0`…), déclaré dans `libs/release.json`, à la version de son manifeste et sur `origin/main` seulement. La CI le publie sur son registre : npm, nuget.org, ou GHCR pour une image (`migrator`) |
 | `audit.ps1` | Versions en retard, état de la CI, version déployée comparée au dernier tag, conventions. Les CVE ne sont pas vérifiées |
 
 **Les actions sur l'infra** (`tofu apply`, `ansible-playbook`, `kubectl apply`, `helm upgrade`, `argocd app sync`…) ne passent pas par des scripts racine. Le module `infra` du harness, installé dans `homelab` avant H1, les encadre par sa règle `infra-guard`. Chaque action est refusée avec un code. Elle passe une seule fois, relancée à l'identique, quand l'utilisateur a écrit `ok infra <code>` seul dans un message du chat. La règle exige aussi le cluster nommé (`--context` pour `kubectl`, `--kube-context` pour `helm`) et un plan OpenTofu enregistré. C'est une garde au mieux : l'agent tourne sous le compte de l'utilisateur.
