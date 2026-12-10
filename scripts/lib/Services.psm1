@@ -314,7 +314,9 @@ function Get-LibPackage {
     # Mêmes règles que le job resolve du workflow publish-libs.yml du harness.
     param(
         [Parameter(Mandatory)] [string] $LibsPath,
-        [Parameter(Mandatory)] [string] $Id
+        [Parameter(Mandatory)] [string] $Id,
+        # Propriétaire GitHub de libs : une image se publie en ghcr.io/<propriétaire>/<image>.
+        [string] $Owner
     )
     $releaseFile = Join-Path $LibsPath 'release.json'
     if (-not (Test-Path -LiteralPath $releaseFile -PathType Leaf)) { throw "release.json absent de $LibsPath : harness antérieur à v0.6.2 ?" }
@@ -326,9 +328,11 @@ function Get-LibPackage {
     $entry = $packages[$Id]
     if ($entry -isnot [System.Collections.IDictionary]) { throw "release.json : « $Id » doit déclarer registry et path." }
     $registry, $path = "$($entry['registry'])", "$($entry['path'])"
+    if ("/$path/".Contains('/../')) { throw "chemin « $path » du paquet « $Id » : pas de segment .." }
     $dir = Join-Path $LibsPath $path
     if (-not (Test-Path -LiteralPath $dir -PathType Container)) { throw "dossier « $path » du paquet « $Id » introuvable." }
 
+    $image = $null
     switch -CaseSensitive ($registry) {
         'npm' {
             if (-not $path.StartsWith('node/')) { throw "un paquet npm vit sous node/ (« $path »)." }
@@ -346,12 +350,26 @@ function Get-LibPackage {
             $version = Get-Content -LiteralPath $projects[0].FullName |
                 ForEach-Object { if ($_ -cmatch '<Version>(.*)</Version>') { $Matches[1] } } | Select-Object -First 1
         }
-        default { throw "registre « $registry » inconnu pour « $Id » (npm ou nuget)." }
+        'ghcr' {
+            if (-not $path.StartsWith('dotnet/')) { throw "une image vit sous dotnet/ (« $path »)." }
+            $projects = @(Get-ChildItem -LiteralPath $dir -Filter '*.csproj' -File)
+            if ($projects.Count -ne 1) { throw "un seul .csproj attendu dans « $path » ($($projects.Count) trouvé(s))." }
+            if (-not (Test-Path -LiteralPath (Join-Path $dir 'Dockerfile') -PathType Leaf)) { throw "Dockerfile absent de « $path »." }
+            $name = "$($entry['image'])"
+            if ($name -cnotmatch '^[a-z0-9]+([._-][a-z0-9]+)*$') {
+                throw "« image » du paquet « $Id » : minuscules, chiffres, . _ et - (ex. marblestudio-migrator)."
+            }
+            if (-not $Owner) { throw "propriétaire GitHub de libs requis pour nommer l'image (-Owner)." }
+            $image = "ghcr.io/$($Owner.ToLowerInvariant())/$name"
+            $version = Get-Content -LiteralPath $projects[0].FullName |
+                ForEach-Object { if ($_ -cmatch '<Version>(.*)</Version>') { $Matches[1] } } | Select-Object -First 1
+        }
+        default { throw "registre « $registry » inconnu pour « $Id » (npm, nuget ou ghcr)." }
     }
     if ("$version" -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') {
         throw "version « $version » du paquet « $Id » : forme attendue x.y.z ou x.y.z-suffixe."
     }
-    [pscustomobject]@{ Id = $Id; Registry = $registry; Path = $path; Version = "$version"; Tag = "$Id-v$version" }
+    [pscustomobject]@{ Id = $Id; Registry = $registry; Path = $path; Version = "$version"; Tag = "$Id-v$version"; Image = $image }
 }
 
 function New-DevSecretValue {

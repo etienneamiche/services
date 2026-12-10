@@ -5,15 +5,17 @@
 
 .DESCRIPTION
     Le paquet est lu dans libs/release.json, sa version dans son manifeste (package.json ou <Version>
-    du .csproj) : la version se monte d'abord par une PR dans libs, jamais ici.
+    du .csproj, pour un paquet NuGet comme pour une image GHCR) : la version se monte d'abord par une PR dans libs, jamais ici.
     Exige une copie de libs propre, sur main et alignée sur origin/main après un fetch : le tag ne vise
     que du code fusionné. Refuse un tag déjà présent, en local ou sur GitHub.
     Pose le tag annoté sur origin/main et le pousse. Le workflow publish.yml de libs vérifie alors le
-    paquet et le publie ; sur npm, la version attend l'approbation du mainteneur sur npmjs.com.
+    paquet et le publie ; sur npm, la version attend l'approbation du mainteneur sur npmjs.com ; une
+    image poussée la première fois sur GHCR est privée, à rendre publique sur GitHub.
 
 .EXAMPLE
     ./scripts/release-lib.ps1 -Package ui -WhatIf    # montre le tag, sans rien poser
     ./scripts/release-lib.ps1 -Package hosting
+    ./scripts/release-lib.ps1 -Package migrator
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -46,7 +48,7 @@ $head, $remote = (Invoke-Git rev-parse HEAD), (Invoke-Git rev-parse origin/main)
 if ($head -ne $remote) { throw "main de libs n'est pas aligné sur origin/main : lancer pull-all.ps1, ou pousser par une PR." }
 
 # 2. Le paquet et sa version, lus sur ce commit.
-$pkg = Get-LibPackage -LibsPath $path -Id $Package
+$pkg = Get-LibPackage -LibsPath $path -Id $Package -Owner $config.owner
 $tag = $pkg.Tag
 $remoteTag = Invoke-Git ls-remote --tags origin "refs/tags/$tag"
 if ($remoteTag) { throw "le tag $tag existe déjà sur GitHub : cette version est publiée ; monter la version de « $Package » par une PR dans libs." }
@@ -55,6 +57,7 @@ if (git -C $path tag --list $tag) {
 }
 
 Write-Host "Paquet $($pkg.Id) $($pkg.Version) ($($pkg.Registry), $($pkg.Path)) sur $($remote.Substring(0, 7)) : tag $tag"
+if ($pkg.Image) { Write-Host "Image : $($pkg.Image):$($pkg.Version)" }
 
 # 3. Le tag, puis la CI.
 if ($PSCmdlet.ShouldProcess("libs @ $($remote.Substring(0, 7))", "tag annoté $tag, poussé sur origin")) {
@@ -67,4 +70,7 @@ if ($PSCmdlet.ShouldProcess("libs @ $($remote.Substring(0, 7))", "tag annoté $t
     }
     Write-Host "Tag $tag poussé. Publication : https://github.com/$($config.owner)/libs/actions/workflows/publish.yml"
     if ($pkg.Registry -eq 'npm') { Write-Host 'npm : approuver la version sur npmjs.com une fois le workflow terminé.' }
+    if ($pkg.Registry -eq 'ghcr') {
+        Write-Host "GHCR : à la première publication, l'image est privée ; la rendre publique dans les réglages du paquet, sur GitHub."
+    }
 }
