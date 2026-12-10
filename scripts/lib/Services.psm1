@@ -358,6 +358,8 @@ function Get-LibPackage {
         }
         'ghcr' {
             if (-not $path.StartsWith('dotnet/')) { throw "une image vit sous dotnet/ (« $path »)." }
+            # Même ordre que la CI : le .csproj unique, puis le Dockerfile, puis le nom de l'image.
+            $version = Get-CsprojVersion $dir $path
             # Nom exact : le runner Linux distingue la casse, Test-Path sous Windows ne le fait pas.
             if (-not @(Get-ChildItem -LiteralPath $dir -File | Where-Object Name -ceq 'Dockerfile')) { throw "Dockerfile absent de « $path »." }
             $name = $entry['image']
@@ -366,7 +368,6 @@ function Get-LibPackage {
             }
             if (-not $Owner) { throw "propriétaire GitHub de libs requis pour nommer l'image (-Owner)." }
             $image = "ghcr.io/$($Owner.ToLowerInvariant())/$name"
-            $version = Get-CsprojVersion $dir $path
         }
         default { throw "registre « $registry » inconnu pour « $Id » (npm, nuget ou ghcr)." }
     }

@@ -417,6 +417,14 @@ Describe 'Get-LibPackage' {
         { Get-LibPackage -LibsPath $root -Id 'p' -Owner 'o' } | Should -Throw "*un seul .csproj attendu*($Count trouvé(s))*"
     }
 
+    It 'signale le .csproj avant le Dockerfile, comme la CI' {
+        $root = New-Libs '{ "packages": { "migrator": { "registry": "ghcr", "path": "dotnet/src/Migrator", "image": "m" } } }'
+        $dir = Join-Path $root 'dotnet' 'src' 'Migrator'
+        Remove-Item (Join-Path $dir 'Dockerfile')
+        Set-Content (Join-Path $dir 'Other.csproj') '<Project />'
+        { Get-LibPackage -LibsPath $root -Id 'migrator' } | Should -Throw '*un seul .csproj attendu*'
+    }
+
     It 'refuse un Dockerfile dont la casse diffère' {
         $root = New-Libs '{ "packages": { "migrator": { "registry": "ghcr", "path": "dotnet/src/Migrator", "image": "m" } } }'
         $dir = Join-Path $root 'dotnet' 'src' 'Migrator'
@@ -459,12 +467,6 @@ Describe 'Get-LibPackage' {
     It 'refuse un identifiant que le tag ne permet pas, même déclaré' {
         $bad = '{ "packages": { "UI": { "registry": "npm", "path": "node/ui" } } }'
         { Get-LibPackage -LibsPath (New-Libs $bad) -Id 'UI' } | Should -Throw '*minuscules*'
-    }
-
-    It 'refuse un dossier qui contient plusieurs .csproj' {
-        $root = New-Libs $release
-        Set-Content (Join-Path $root 'dotnet' 'src' 'Hosting' 'Other.csproj') '<Project />'
-        { Get-LibPackage -LibsPath $root -Id 'hosting' } | Should -Throw '*un seul .csproj*'
     }
 
     It 'refuse un dossier de paquet introuvable' {
