@@ -48,6 +48,12 @@ Describe 'Test-ProjectName' {
     It 'refuse un dossier qui existe déjà' {
         Test-ProjectName -Name 'present' -Config $config -Root $root | Should -BeLike '*existe déjà*'
     }
+
+    It 'borne le nom à 58 caractères avec une base, comme template-dotnet' {
+        Test-ProjectName -Name ('a' * 58) -Config $config -Root $root -Postgres | Should -BeNullOrEmpty
+        Test-ProjectName -Name ('a' * 59) -Config $config -Root $root -Postgres | Should -BeLike '*58 caractères au plus (59 ici)*'
+        Test-ProjectName -Name ('a' * 59) -Config $config -Root $root | Should -BeNullOrEmpty
+    }
 }
 
 Describe 'Resolve-ProjectArchi' {
@@ -63,14 +69,21 @@ Describe 'Resolve-ProjectArchi' {
         $archi.Modules | Should -Be @('dotnet')
     }
 
+    It 'accepte « .NET + BDD », avec le seul module dotnet' {
+        $archi = Resolve-ProjectArchi -Frontend none -Backend dotnet -Postgres $true
+        $archi.Name | Should -Be '.NET + BDD'
+        $archi.Postgres | Should -BeTrue
+        $archi.Modules | Should -Be @('dotnet')
+    }
+
     It 'refuse <Label>, qui n''existe pas encore, en citant les archis existantes' -ForEach @(
         @{ Label = '.NET + React'; Splat = @{ Backend = 'dotnet' } }
         @{ Label = 'React + auth'; Splat = @{ Auth = 'oidc' } }
         @{ Label = 'React + BDD'; Splat = @{ Postgres = $true } }
-        @{ Label = '.NET + BDD'; Splat = @{ Frontend = 'none'; Backend = 'dotnet'; Postgres = $true } }
+        @{ Label = '.NET + BDD + auth'; Splat = @{ Frontend = 'none'; Backend = 'dotnet'; Postgres = $true; Auth = 'oidc' } }
         @{ Label = 'Python seul'; Splat = @{ Frontend = 'none'; Backend = 'python' } }
     ) {
-        { Resolve-ProjectArchi @Splat } | Should -Throw '*« React seul », « .NET seul »*voir la roadmap*'
+        { Resolve-ProjectArchi @Splat } | Should -Throw '*« React seul », « .NET seul », « .NET + BDD »*voir la roadmap*'
     }
 
     It 'refuse un projet sans front ni back' {
@@ -115,6 +128,17 @@ Describe 'Format-RepoEntry' {
         $repo.ports.back | Should -Be 5241
         $repo.ports.Count | Should -Be 1
     }
+
+    It 'écrit postgres et le port de la base pour « .NET + BDD »' {
+        Import-Module powershell-yaml
+        $archi = Resolve-ProjectArchi -Frontend none -Backend dotnet -Postgres $true
+        $entry = Format-RepoEntry -Name 'stock' -Theme 'app' -Archi $archi -Ports (Get-ProjectPorts -Block 5250 -Archi $archi)
+        $repo = ("repos:`n$entry`n" | ConvertFrom-Yaml).repos[0]
+        $repo.archi.postgres | Should -BeTrue
+        $repo.ports.back | Should -Be 5251
+        $repo.ports.db | Should -Be 5252
+        $repo.ports.Count | Should -Be 2
+    }
 }
 
 Describe 'Ports locaux' {
@@ -126,6 +150,11 @@ Describe 'Ports locaux' {
         function New-Api([string] $Root, [string] $Name, [int] $Port) {
             New-Item -ItemType Directory -Force (Join-Path $Root $Name 'backend') | Out-Null
             Set-Content (Join-Path $Root $Name 'backend' '.copier-answers.dotnet.yml') "_commit: v0.1.0`nport: $Port`nproject_name: $Name"
+        }
+        function New-Db([string] $Root, [string] $Name, [int] $Port) {
+            # Extrait du backend/compose.yaml de template-dotnet (option postgres) : le port se lit dans ports de db.
+            New-Item -ItemType Directory -Force (Join-Path $Root $Name 'backend') | Out-Null
+            Set-Content (Join-Path $Root $Name 'backend' 'compose.yaml') "services:`n  db:`n    image: postgres:18-alpine`n    ports:`n      - `"127.0.0.1:${Port}:5432`"`n"
         }
     }
 
@@ -171,6 +200,28 @@ Describe 'Ports locaux' {
         }
     }
 
+    Context 'Get-DeclaredDbPort' {
+        It 'lit le port publié vers le 5432 de Postgres dans backend/compose.yaml' {
+            $root = Join-Path $TestDrive 'declared-db'
+            New-Db $root 'api' 5232
+            Get-DeclaredDbPort -Path (Join-Path $root 'api') | Should -Be 5232
+        }
+
+        It 'lit aussi le port entre guillemets simples ou sans IP, mais pas un autre port de conteneur' {
+            $dir = Join-Path $TestDrive 'declared-db-forms' 'api' 'backend'
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            $compose = Join-Path $dir 'compose.yaml'
+            Set-Content $compose "services:`n  db:`n    ports:`n      - '5242:5432'`n"
+            Get-DeclaredDbPort -Path (Split-Path $dir) | Should -Be 5242
+            Set-Content $compose "services:`n  db:`n    ports:`n      - `"127.0.0.1:5242:6432`"`n"
+            Get-DeclaredDbPort -Path (Split-Path $dir) | Should -BeNullOrEmpty
+        }
+
+        It 'ne trouve rien dans un dossier sans base' {
+            Get-DeclaredDbPort -Path $TestDrive | Should -BeNullOrEmpty
+        }
+    }
+
     Context 'Get-NextPortBlock' {
         It 'prend 5200 quand rien n''est pris' {
             $root = Join-Path $TestDrive 'vide'
@@ -198,6 +249,16 @@ Describe 'Ports locaux' {
             $usage = @(Get-PortUsage -Config @{ repos = @() } -Root $root)
             $usage.Brick | Should -Be 'back'
             $usage.Source | Should -Be 'disque'
+        }
+
+        It 'compte la base d''un projet -Local' {
+            $root = Join-Path $TestDrive 'db-local'
+            New-Api $root 'stock' 5201
+            New-Db $root 'stock' 5202
+            New-Db $root 'base-seule' 5212
+            $usage = @(Get-PortUsage -Config @{ repos = @() } -Root $root)
+            @($usage | Where-Object Brick -eq 'db' | Sort-Object Port).Port | Should -Be @(5202, 5212)
+            Get-NextPortBlock -Config @{ repos = @() } -Root $root | Should -Be 5220
         }
 
         It 'ne compte pas deux fois un dépôt dont le dossier diffère du nom' {
@@ -252,6 +313,16 @@ Describe 'Ports locaux' {
             $problem = Test-PortRegistry -Config $config -Root $apiRoot
             $problem.Level | Should -Be 'WARN'
             $problem.Message | Should -BeLike '*api : le back démarre sur 5080, repos.yaml lui donne 5251*'
+        }
+
+        It 'signale une base qui ne tourne pas sur son port' {
+            $dbRoot = Join-Path $TestDrive 'registre-db'
+            New-Api $dbRoot 'stock' 5261
+            New-Db $dbRoot 'stock' 5432
+            $config = @{ repos = @(@{ name = 'stock'; ports = @{ back = 5261; db = 5262 }; fullPath = (Join-Path $dbRoot 'stock') }) }
+            $problem = Test-PortRegistry -Config $config -Root $dbRoot
+            $problem.Level | Should -Be 'WARN'
+            $problem.Message | Should -BeLike '*stock : la base démarre sur 5432, repos.yaml lui donne 5262*'
         }
 
         It 'signale <Why>' -ForEach @(

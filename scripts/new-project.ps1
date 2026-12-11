@@ -9,7 +9,7 @@
          outils présents ;
       2. git init, harness (Copier, dernier tag, kind app et modules déduits de l'archi) à la racine,
          puis chaque brique de l'archi (dernier tag) : template-react dans frontend/ et pnpm install,
-         template-dotnet dans backend/ ;
+         template-dotnet dans backend/ (avec -Postgres : base locale, migrations et code EF généré) ;
       3. premier commit sur main, branche develop (gitflow) ;
       4. codegraph init ;
       5. sauf -Local : dépôt GitHub privé, main et develop poussées, develop par défaut, entrée dans
@@ -18,7 +18,7 @@
     Ports : le premier bloc libre de 10 ports à partir de 5200 (front +0, back +1, db +2, cadrage §3),
     hors des ports de repos.yaml et de ceux des projets -Local présents sur le disque. Aucun port ne se choisit à la main.
 
-    Archis disponibles : « React seul » et « .NET seul » (cadrage §3). Les autres sont refusées.
+    Archis disponibles : « React seul », « .NET seul » et « .NET + BDD » (cadrage §3). Les autres sont refusées.
     En cas d'échec, le script dit à quelle étape il s'est arrêté et ce qui est déjà fait ;
     il ne supprime rien.
 
@@ -30,6 +30,8 @@
     react (par défaut) ou none.
 .PARAMETER Backend
     none (par défaut) ou dotnet ; python est en réserve.
+.PARAMETER Postgres
+    Ajoute la base Postgres au back .NET (archi « .NET + BDD ») : Docker est alors requis.
 .PARAMETER Local
     S'arrête avant GitHub et repos.yaml (essais). Le projet reste lançable par launch.ps1 <Name>.
 
@@ -37,6 +39,7 @@
     ./scripts/new-project.ps1 -Name carnet -Description "Carnet de recettes partagé" -Theme app
     ./scripts/new-project.ps1 -Name essai -Local
     ./scripts/new-project.ps1 -Name factures-api -Frontend none -Backend dotnet -Description "API des factures"
+    ./scripts/new-project.ps1 -Name stock -Frontend none -Backend dotnet -Postgres -Description "Stock de l'atelier"
     ./scripts/new-project.ps1 -Name carnet -WhatIf
 #>
 [CmdletBinding(SupportsShouldProcess)]
@@ -74,7 +77,7 @@ function Stop-NewProject([string] $Message) {
 }
 
 # --- 1. Contrôles : rien n'est écrit avant qu'ils passent -----------------------------
-$refusal = Test-ProjectName -Name $Name -Config $config -Root $root
+$refusal = Test-ProjectName -Name $Name -Config $config -Root $root -Postgres:$Postgres
 if ($refusal) { Stop-NewProject $refusal }
 
 try { $archi = Resolve-ProjectArchi -Frontend $Frontend -Backend $Backend -Postgres $Postgres.IsPresent -Auth $Auth }
@@ -85,7 +88,7 @@ $portErrors = @(Test-PortRegistry -Config $config -Root $root | Where-Object Lev
 if ($portErrors) { Stop-NewProject "Registre des ports en erreur : $($portErrors.Message -join ' ')" }
 
 $tools = @('git', 'copier', 'codegraph') + @(if ($archi.Frontend -eq 'react') { 'pnpm' }) +
-    @(if ($archi.Backend -eq 'dotnet') { 'dotnet' }) + @(if (-not $Local) { 'gh' })
+    @(if ($archi.Backend -eq 'dotnet') { 'dotnet' }) + @(if ($archi.Postgres) { 'docker' }) + @(if (-not $Local) { 'gh' })
 $missing = @($tools | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) })
 if ($missing) { Stop-NewProject "Outils absents : $($missing -join ', '). Lancer scripts/setup-workstation.ps1." }
 
@@ -108,7 +111,7 @@ $steps = [ordered]@{
     Harness  = 'harness (Copier, dernier tag)'
     React    = 'template-react dans frontend/ (Copier, dernier tag)'
     Install  = 'pnpm install (frontend/)'
-    Dotnet   = 'template-dotnet dans backend/ (Copier, dernier tag)'
+    Dotnet   = "template-dotnet dans backend/ (Copier, dernier tag$(if ($Postgres) { ', avec Postgres' }))"
     Commit   = 'premier commit, puis branche develop'
     Index    = 'codegraph init'
     Repo     = "dépôt GitHub privé $owner/$Name"
@@ -158,9 +161,12 @@ try {
     }
 
     if ($steps.Contains('Dotnet')) {
+        # postgres et db_port sont des questions cachées : Copier ne les garde pas dans ses réponses, une mise à jour
+        # de template-dotnet doit les repasser (archi.postgres et ports.db de repos.yaml).
+        $dbData = if ($archi.Postgres) { @('--data', 'postgres=true', '--data', "db_port=$($ports.db)") } else { @() }
         Invoke-Step $steps.Dotnet {
             copier copy --quiet --trust --defaults `
-                --data "project_name=$Name" --data "port=$($ports.back)" `
+                --data "project_name=$Name" --data "port=$($ports.back)" @dbData `
                 $dotnetSource (Join-Path $path 'backend')
         }
     }
@@ -243,4 +249,7 @@ $urls = @(
     if ($ports.Contains('back')) { "API sur http://localhost:$($ports.back), Scalar sur /scalar/" }
 ) -join ', '
 Write-Host "Lancer : ./scripts/launch.ps1 $Name ($urls)"
+if ($ports.Contains('db')) {
+    Write-Host "Base : Postgres local sur 127.0.0.1:$($ports.db), lancé et migré par le lanceur (Docker doit tourner) ; scripts/db.ps1 du projet pour la migrer, régénérer le code EF ou la remettre à zéro."
+}
 exit 0
