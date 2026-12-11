@@ -48,6 +48,12 @@ Describe 'Test-ProjectName' {
     It 'refuse un dossier qui existe déjà' {
         Test-ProjectName -Name 'present' -Config $config -Root $root | Should -BeLike '*existe déjà*'
     }
+
+    It 'borne le nom à 58 caractères avec une base, comme template-dotnet' {
+        Test-ProjectName -Name ('a' * 58) -Config $config -Root $root -Postgres | Should -BeNullOrEmpty
+        Test-ProjectName -Name ('a' * 59) -Config $config -Root $root -Postgres | Should -BeLike '*58 caractères au plus (59 ici)*'
+        Test-ProjectName -Name ('a' * 59) -Config $config -Root $root | Should -BeNullOrEmpty
+    }
 }
 
 Describe 'Resolve-ProjectArchi' {
