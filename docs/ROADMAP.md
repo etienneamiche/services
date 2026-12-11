@@ -259,7 +259,7 @@ Release **v0.3.0**.
 
 **Livrables**
 - `template-dotnet` : minimal APIs en tranches verticales (ADR 0001), test d'architecture NetArchTest.
-- Les options `postgres` (Docker en local, migrations DbUp, `scripts/db.ps1` pour `db-ops`) et `auth`, avec auth désactivée en local.
+- Les options `postgres` (Docker en local, migrations DbUp par le migrateur commun de `libs` (ADR 0002), `scripts/db.ps1` pour `db-ops`) et `auth`, avec auth désactivée en local.
 - Les options de `template-react` qui demandent un backend : `api: openapi` (client Orval et TanStack Query, généré depuis la spécification OpenAPI du back), `auth` (`forward-auth`, `oidc`) et `google`.
 - **Dans `libs`** : `MarbleStudio.Hosting` (logs, OpenTelemetry, Problem Details, sondes, validation, authentification, `ICurrentUser`, permissions, impersonation, `ServiceResult<T>`), et l'**exécutable de migration DbUp** (image commune). **Publiés par la CI de `libs`**, avancée de la phase 10 : les paquets sur **npm et nuget.org** en *trusted publishing* (cadrage §14), l'image de migration sur GHCR, rendue publique. Ces registres se lisent sans jeton : ni la CI des apps ni le profil `dev` n'ont besoin d'un secret pour les installer. `release-lib.ps1` (cadrage §14) tague un paquet, et la CI le publie. La portée npm `@marblestudio` se réserve avant la première publication, et le préfixe NuGet `MarbleStudio` se demande à nuget.org, qui peut le refuser. Si le *trusted publishing* d'un registre exige un paquet qui existe déjà, sa première version se publie à la main.
 - **Les secrets de dev** : `homelab/secrets/dev/<app>.sops.yaml`, injectés par `launch.ps1` via `sops exec-env`. Les scripts `secret-new.ps1` (valeur générée, jamais affichée, utilisable par un agent) et `secret-set.ps1` (saisie masquée par toi).
@@ -268,7 +268,7 @@ Release **v0.3.0**.
 - **Une CI minimale des apps**, avancée de la phase 10. Comme tout fichier commun à la racine d'une app, son workflow vient du harness (cadrage §3). À chaque tag, il construit les images de l'app (front, back, migration) et les pousse, privées, sur GHCR. Il installe les paquets de `libs` depuis npm et nuget.org, sans jeton, et pousse avec le `GITHUB_TOKEN` du workflow (`permissions` : `contents: read` et `packages: write`). Ni tests, ni GitVersion, ni PR dans `homelab` : ils restent en phase 10.
 
 **Tests et critère de sortie.**
-- Les combinaisons « .NET seul », « .NET + React + BDD » et « … + auth » sont générées, lancées et passent le doctor. Les fronts avec backend sont générés avec `api: openapi`, et leur client, généré depuis la spécification OpenAPI du back, appelle l'API en local.
+- Les combinaisons « .NET seul », « .NET + BDD », « .NET + React + BDD » et « … + auth » sont générées, lancées et passent le doctor. Les fronts avec backend sont générés avec `api: openapi`, et leur client, généré depuis la spécification OpenAPI du back, appelle l'API en local.
 - `google` est généré et compile avec `auth: oidc` ; la connexion Google réelle s'éprouve avec Authentik, en phase 11.
 - **`analyzers.globalconfig` tourne sur du vrai code.**
 - **Aucun fichier de secret en clair** n'apparaît sur le disque pendant leur exécution.
