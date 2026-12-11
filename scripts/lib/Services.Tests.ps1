@@ -201,6 +201,16 @@ Describe 'Ports locaux' {
             Get-DeclaredDbPort -Path (Join-Path $root 'api') | Should -Be 5232
         }
 
+        It 'lit aussi le port entre guillemets simples ou sans IP, mais pas un autre port de conteneur' {
+            $dir = Join-Path $TestDrive 'declared-db-forms' 'api' 'backend'
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            $compose = Join-Path $dir 'compose.yaml'
+            Set-Content $compose "services:`n  db:`n    ports:`n      - '5242:5432'`n"
+            Get-DeclaredDbPort -Path (Split-Path $dir) | Should -Be 5242
+            Set-Content $compose "services:`n  db:`n    ports:`n      - `"127.0.0.1:5242:6432`"`n"
+            Get-DeclaredDbPort -Path (Split-Path $dir) | Should -BeNullOrEmpty
+        }
+
         It 'ne trouve rien dans un dossier sans base' {
             Get-DeclaredDbPort -Path $TestDrive | Should -BeNullOrEmpty
         }

@@ -170,10 +170,12 @@ function Get-DeclaredBackPort {
 function Get-DeclaredDbPort {
     # Port de la base locale que le dossier d'une app publie (backend/compose.yaml de template-dotnet, vers le 5432
     # du conteneur), ou $null s'il n'a pas de base connue. Copier ne garde pas db_port dans ses réponses.
+    # Seule l'écriture courte du template est lue (- "127.0.0.1:NNNN:5432", guillemets simples ou doubles, IP facultative) :
+    # la syntaxe longue de Compose ou un suffixe /tcp ne sont pas reconnus.
     param([Parameter(Mandatory)] [string] $Path)
     $compose = Join-Path $Path 'backend' 'compose.yaml'
     if (-not (Test-Path -LiteralPath $compose -PathType Leaf)) { return $null }
-    $m = Select-String -LiteralPath $compose -Pattern '^\s*-\s*"?(?:127\.0\.0\.1:)?(\d+):5432"?\s*$' | Select-Object -First 1
+    $m = Select-String -LiteralPath $compose -Pattern '^\s*-\s*["'']?(?:127\.0\.0\.1:)?(\d+):5432["'']?\s*$' | Select-Object -First 1
     if ($m) { [int] $m.Matches[0].Groups[1].Value }
 }
 

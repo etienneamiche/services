@@ -82,6 +82,8 @@ if ($refusal) { Stop-NewProject $refusal }
 
 try { $archi = Resolve-ProjectArchi -Frontend $Frontend -Backend $Backend -Postgres $Postgres.IsPresent -Auth $Auth }
 catch { Stop-NewProject $_.Exception.Message }
+# template-dotnet le refuserait plus tard, après le harness : la base dérive son nom de celui de l'app.
+if ($archi.Postgres -and $Name.Length -gt 58) { Stop-NewProject "Avec une base, le nom du projet fait 58 caractères au plus ($($Name.Length) ici)." }
 
 # Un registre des ports en erreur pourrait cacher un port pris : on le corrige avant d'en attribuer un.
 $portErrors = @(Test-PortRegistry -Config $config -Root $root | Where-Object Level -eq 'FAIL')

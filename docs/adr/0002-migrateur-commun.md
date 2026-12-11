@@ -20,7 +20,7 @@ Le migrateur ne dépend pas du code de l'app : il lit des fichiers SQL et une ch
 
 - **L'app ne garde que ses scripts SQL**, dans `backend/db/migrations/`, nommés `NNNN.<issue>.<slug>.sql`. Elle n'a pas de projet de migration.
 - **En local**, le `backend/compose.yaml` posé par template-dotnet déclare deux services : la base Postgres et le migrateur, qui monte `db/migrations` sur `/migrations`. Le `scripts/db.ps1` du harness les pilote (`up`, `migrate`, `scaffold`, `update`, `reset`). Le lanceur migre la base avant de démarrer l'app.
-- **Au déploiement**, l'image de migration de l'app part de l'image commune et y copie ses scripts. Le mode de lancement (job avant le déploiement, par exemple) sera décidé avec le premier déploiement d'une app avec base.
+- **Au déploiement**, l'image de migration de l'app part de l'image commune et y copie ses scripts. Elle est lancée comme le prévoit le cadrage (§21, ligne « Migrations en prod ») : un Job ArgoCD *PreSync* dans le cluster.
 - **La version de l'image est épinglée** dans le `compose.yaml` de l'app. Elle change par une mise à jour de template-dotnet.
 
 ## Conséquences
@@ -28,5 +28,4 @@ Le migrateur ne dépend pas du code de l'app : il lit des fichiers SQL et une ch
 - **L'arborescence de l'ADR 0001 perd `MyApp.Migrations/`.** Le reste de l'ADR 0001 tient.
 - **Le migrateur doit rester compatible** : une nouvelle version accepte les scripts et la table de journal (`public.schema_versions`) des versions précédentes. Un changement qui casse cette compatibilité demande une version majeure et une note de migration.
 - **Docker devient nécessaire en local** pour une app avec base, comme pour sa base elle-même. `new-project.ps1` le vérifie avant de créer une app « .NET + BDD ».
-- **Un back Python** (en réserve) pourra utiliser le même migrateur : il ne dépend que de fichiers SQL.
 - **libs publie une image en plus de ses paquets** : `release-lib.ps1` tague, et la CI de libs pousse l'image sur GHCR.
