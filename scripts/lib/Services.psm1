@@ -190,6 +190,8 @@ function Resolve-ProjectState {
 
     if ($repo) {
         if (-not $repo.ContainsKey('archi')) { throw "« $Name » n'a pas de bloc archi dans repos.yaml." }
+        $shape = Get-PortShapeProblem -Repo $repo
+        if ($shape) { throw $shape }
         $a = $repo.archi
         $archi = Resolve-ProjectArchi -Frontend $a.frontend -Backend $a.backend -Postgres ([bool] $a.postgres) -Auth $a.auth
         $theme = if ($repo.ContainsKey('theme')) { [string] $repo.theme } else { 'app' }
@@ -226,6 +228,8 @@ function Resolve-ProjectState {
 function Get-UpdatePlan {
     # Les copier update d'un projet, dans l'ordre : dossier, fichier de réponses et --data de chaque brique.
     # Les réponses cachées (when: false) ne sont pas gardées par Copier : elles sont toutes repassées, comme à la création.
+    # Limite : Copier reconstruit l'ancienne version, base de sa fusion à trois voies, avec les seules réponses de son fichier.
+    # Une réponse cachée absente du fichier y prend sa valeur par défaut : Unrecorded la cite, pour le bilan.
     param([Parameter(Mandatory)] $State)
     $data = Get-BrickData -Name $State.Name -Theme $State.Theme -Archi $State.Archi -Ports $State.Ports
     $data.Insert(0, 'harness', @("modules=$(ConvertTo-Json -Compress -InputObject @($State.Archi.Modules))"))
@@ -236,8 +240,12 @@ function Get-UpdatePlan {
             Brick   = $brick
             Dir     = Split-Path $relative -Parent
             Answers = Split-Path $relative -Leaf
-            From    = $State.Bricks[$brick]._commit
-            Data    = @($data[$brick])
+            From       = $State.Bricks[$brick]._commit
+            Data       = @($data[$brick])
+            # modules est une liste, que Read-CopierAnswers ignore : le harness n'a pas de réponse cachée.
+            Unrecorded = @(if ($brick -ne 'harness') {
+                    $data[$brick] | ForEach-Object { ($_ -split '=', 2)[0] } | Where-Object { -not $State.Bricks[$brick].Contains($_) }
+                })
         }
     }
 }

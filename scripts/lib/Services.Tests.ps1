@@ -267,6 +267,22 @@ Describe 'Mise à jour d''un projet' {
             { Resolve-ProjectState -Name 'manque' -Config $config -Root $root } | Should -Throw '*ne décrivent pas les mêmes briques : back (backend: dotnet)*'
         }
 
+        It 'refuse une entrée de repos.yaml <Label>' -ForEach @(
+            @{ Label = 'qui ignore la base et le back du disque'; Archi = @{ frontend = 'react'; backend = 'none'; postgres = $false; auth = 'none' }; Ports = @{ front = 5230 }; Expected = '*mêmes briques : back (backend: none), base (postgres: false)*' }
+            @{ Label = 'qui ignore la base du disque'; Archi = @{ frontend = 'react'; backend = 'dotnet'; postgres = $false; auth = 'none' }; Ports = @{ front = 5230; back = 5231 }; Expected = '*mêmes briques : base (postgres: false)*' }
+            @{ Label = 'sans port pour une brique'; Archi = @{ frontend = 'react'; backend = 'dotnet'; postgres = $true; auth = 'none' }; Ports = @{ front = 5230; back = 5231 }; Expected = '*pas de port pour : db (repos.yaml)*' }
+            @{ Label = 'aux ports mal formés'; Archi = @{ frontend = 'react'; backend = 'dotnet'; postgres = $true; auth = 'none' }; Ports = 5230; Expected = '*ports doit être une table*' }
+            @{ Label = 'à l''archi refusée'; Archi = @{ frontend = 'react'; backend = 'dotnet'; postgres = $true; auth = 'oidc' }; Ports = @{ front = 5230; back = 5231; db = 5232 }; Expected = '*Archi non disponible*' }
+        ) {
+            $bad = @{ repos = @(@{ name = 'atelier'; kind = 'app'; status = 'active'; fullPath = $full; theme = 'app'; archi = $Archi; ports = $Ports }) }
+            { Resolve-ProjectState -Name 'atelier' -Config $bad -Root $root } | Should -Throw $Expected
+        }
+
+        It 'refuse une entrée de repos.yaml sans bloc archi' {
+            $bad = @{ repos = @(@{ name = 'atelier'; kind = 'app'; status = 'active'; fullPath = $full }) }
+            { Resolve-ProjectState -Name 'atelier' -Config $bad -Root $root } | Should -Throw '*pas de bloc archi*'
+        }
+
         It 'refuse <Label>' -ForEach @(
             @{ Label = 'un nom invalide'; Name = 'Vitrine'; Expected = '*pas un nom de projet*' }
             @{ Label = 'un dépôt qui n''est pas une app'; Name = 'libs'; Expected = '*seules les apps actives*' }
@@ -292,11 +308,19 @@ Describe 'Mise à jour d''un projet' {
             $plan[2].Data | Should -Be @('project_name=atelier', 'port=5231', 'has_frontend=true', 'postgres=true', 'db_port=5232')
         }
 
+        It 'cite les réponses cachées absentes des fichiers de réponses, que Copier ne mettra pas dans sa base de fusion' {
+            $plan = @(Get-UpdatePlan -State (Resolve-ProjectState -Name 'atelier' -Config $config -Root $root))
+            $plan[0].Unrecorded | Should -BeNullOrEmpty
+            $plan[1].Unrecorded | Should -Be @('has_backend', 'api', 'back_port')
+            $plan[2].Unrecorded | Should -Be @('has_frontend', 'postgres', 'db_port')
+        }
+
         It 'ne met à jour que le harness et le front d''une app « React seul »' {
             $plan = @(Get-UpdatePlan -State (Resolve-ProjectState -Name 'vitrine' -Config $config -Root $root))
             $plan.Brick | Should -Be @('harness', 'react')
             $plan[0].Data | Should -Be @('modules=["react"]')
             $plan[1].Data | Should -Be @('project_name=vitrine', 'theme=app', 'port=5210')
+            $plan.Unrecorded | Should -BeNullOrEmpty
         }
     }
 }

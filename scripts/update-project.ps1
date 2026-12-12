@@ -17,9 +17,15 @@
     d'une brique ne regarde que son propre dossier.
 
     Rien n'est commité : les changements restent dans l'arbre de travail, les conflits marqués en ligne
-    (<<<<<<< / >>>>>>>). Le script liste les fichiers en conflit ; la relecture, les tests et la PR dans l'app
-    restent à faire. En cas d'échec, il dit à quelle étape il s'est arrêté ; git restore . et git clean
-    remettent le projet dans son état d'avant.
+    (<<<<<<< / >>>>>>>) et inscrits comme non fusionnés dans l'index. Le script liste les fichiers en conflit ;
+    la relecture, les tests et la PR dans l'app restent à faire. En cas d'échec, il dit à quelle étape il s'est
+    arrêté ; git restore --source=HEAD --staged --worktree . puis git clean -fd remettent le projet dans son
+    état d'avant, conflits compris.
+
+    Limite de Copier : il reconstruit l'ancienne version, base de sa fusion à trois voies, avec les seules réponses
+    de son fichier. Une réponse cachée qui n'y est pas y prend sa valeur par défaut. La nouvelle version est juste,
+    mais la fusion peut marquer des conflits en trop, ou garder un fichier que le template a supprimé et qui
+    n'existait qu'avec cette réponse. Le bilan cite ces réponses ; le diff est alors à relire avec soin.
 
 .PARAMETER Name
     Nom du projet : son entrée de repos.yaml, ou son dossier services/<Name> pour un projet -Local.
@@ -98,7 +104,7 @@ try {
 catch {
     Write-Host "`nArrêt à l'étape « $current » : $($_.Exception.Message)" -ForegroundColor Red
     if ($done.Count) { Write-Host "Déjà fait : $($done -join ' ; ')." -ForegroundColor Yellow }
-    Write-Host "Rien n'est commité : git -C $path restore . puis git -C $path clean -fd remettent le projet dans son état d'avant." -ForegroundColor Yellow
+    Write-Host "Rien n'est commité : git -C $path restore --source=HEAD --staged --worktree . puis git -C $path clean -fd remettent le projet dans son état d'avant." -ForegroundColor Yellow
     exit 1
 }
 
@@ -108,12 +114,14 @@ if ($WhatIfPreference) { exit 0 }
 $after = Get-ProjectBricks -Path $path
 $versions = foreach ($step in $plan) { "$($step.Brick) $($step.From) → $($after[$step.Brick]._commit)" }
 Write-Host "`nProjet $Name mis à jour : $($versions -join ', ')." -ForegroundColor Green
+foreach ($step in $plan | Where-Object { $_.Unrecorded }) {
+    Write-Host "Base de fusion de $($titles[$step.Brick]) rendue sans $($step.Unrecorded -join ', ') (absentes de $($step.Answers)) : conflits en trop ou fichier supprimé par le template resté en place possibles, relire le diff." -ForegroundColor Yellow
+}
 
-$changed = @(git -C $path status --porcelain | ForEach-Object { $_.Substring(3).Trim('"') })
-$conflicts = @($changed | Where-Object {
-        $file = Join-Path $path $_
-        $_ -like '*.rej' -or ((Test-Path -LiteralPath $file -PathType Leaf) -and (Select-String -LiteralPath $file -Pattern '^<<<<<<< ' -Quiet))
-    })
+# -z : un chemin par entrée, tel quel (ni guillemets ni octal), et chaque fichier d'un dossier non suivi.
+$changed = @((git -C $path status --porcelain=v1 -z --untracked-files=all) -split "`0" | Where-Object { $_ } | ForEach-Object { $_.Substring(3) })
+# Copier inscrit chaque conflit en ligne comme non fusionné dans l'index.
+$conflicts = @((git -C $path diff --name-only -z --diff-filter=U) -split "`0" | Where-Object { $_ })
 if (-not $changed) {
     Write-Host 'Aucun fichier modifié : le projet était déjà à jour.'
     exit 0
