@@ -315,6 +315,19 @@ Describe 'Mise à jour d''un projet' {
             $plan[2].Unrecorded | Should -Be @('has_frontend', 'postgres', 'db_port')
         }
 
+        It 'refuse une app aux réponses cachées non enregistrées, en les citant, et laisse passer « React seul »' {
+            $plan = @(Get-UpdatePlan -State (Resolve-ProjectState -Name 'atelier' -Config $config -Root $root))
+            Get-UpdateRefusal -Plan $plan | Should -BeLike '*react (has_backend, api, back_port), dotnet (has_frontend, postgres, db_port)*'
+            Get-UpdateRefusal -Plan @(Get-UpdatePlan -State (Resolve-ProjectState -Name 'vitrine' -Config $config -Root $root)) | Should -BeNullOrEmpty
+        }
+
+        It 'ne refuse plus une brique dont les réponses cachées sont enregistrées' {
+            $state = Resolve-ProjectState -Name 'atelier' -Config $config -Root $root
+            foreach ($k in 'has_backend', 'api', 'back_port') { $state.Bricks.react[$k] = 'x' }
+            foreach ($k in 'has_frontend', 'postgres', 'db_port') { $state.Bricks.dotnet[$k] = 'x' }
+            Get-UpdateRefusal -Plan @(Get-UpdatePlan -State $state) | Should -BeNullOrEmpty
+        }
+
         It 'ne met à jour que le harness et le front d''une app « React seul »' {
             $plan = @(Get-UpdatePlan -State (Resolve-ProjectState -Name 'vitrine' -Config $config -Root $root))
             $plan.Brick | Should -Be @('harness', 'react')

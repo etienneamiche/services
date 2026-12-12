@@ -22,10 +22,12 @@
     arrêté ; git restore --source=HEAD --staged --worktree . puis git clean -fd remettent le projet dans son
     état d'avant, conflits compris.
 
-    Limite de Copier : il reconstruit l'ancienne version, base de sa fusion à trois voies, avec les seules réponses
-    de son fichier. Une réponse cachée qui n'y est pas y prend sa valeur par défaut. La nouvelle version est juste,
-    mais la fusion peut marquer des conflits en trop, ou garder un fichier que le template a supprimé et qui
-    n'existait qu'avec cette réponse. Le bilan cite ces réponses ; le diff est alors à relire avec soin.
+    Limite de Copier : une question cachée (when: false) l'est aussi dans les deux rendus qu'il compare pour sa
+    fusion, l'ancienne et la nouvelle version, même passée par --data. Un fichier qui dépend d'une telle réponse
+    pourrait garder son ancien contenu, sans signal, ou recevoir la variante des valeurs par défaut. Le script
+    refuse donc, avant toute écriture, une brique dont une réponse cachée n'est pas enregistrée dans son fichier
+    de réponses (« .NET + React », base) : seules « React seul » et « .NET seul » se mettent à jour ainsi, jusqu'à
+    ce que les templates enregistrent ces réponses.
 
 .PARAMETER Name
     Nom du projet : son entrée de repos.yaml, ou son dossier services/<Name> pour un projet -Local.
@@ -69,6 +71,8 @@ if ($LASTEXITCODE -ne 0) { Stop-Update "$path n'est pas un dépôt Git." }
 if ($dirty) { Stop-Update "$path a des changements non commités : les commiter ou les mettre de côté, puis relancer." }
 
 $plan = @(Get-UpdatePlan -State $state)
+$refusal = Get-UpdateRefusal -Plan $plan
+if ($refusal) { Stop-Update $refusal }
 Write-Host "Projet $Name ($path), archi « $($state.Archi.Name) », réponses depuis $($state.Source)." -ForegroundColor Cyan
 Write-Host "Ports : $(($state.Ports.Keys | ForEach-Object { "$_ $($state.Ports[$_])" }) -join ', ')." -ForegroundColor Cyan
 
@@ -114,9 +118,6 @@ if ($WhatIfPreference) { exit 0 }
 $after = Get-ProjectBricks -Path $path
 $versions = foreach ($step in $plan) { "$($step.Brick) $($step.From) → $($after[$step.Brick]._commit)" }
 Write-Host "`nProjet $Name mis à jour : $($versions -join ', ')." -ForegroundColor Green
-foreach ($step in $plan | Where-Object { $_.Unrecorded }) {
-    Write-Host "Base de fusion de $($titles[$step.Brick]) rendue sans $($step.Unrecorded -join ', ') (absentes de $($step.Answers)) : conflits en trop ou fichier supprimé par le template resté en place possibles, relire le diff." -ForegroundColor Yellow
-}
 
 # -z : un chemin par entrée, tel quel (ni guillemets ni octal), et chaque fichier d'un dossier non suivi.
 $changed = @((git -C $path status --porcelain=v1 -z --untracked-files=all) -split "`0" | Where-Object { $_ } | ForEach-Object { $_.Substring(3) })

@@ -228,8 +228,7 @@ function Resolve-ProjectState {
 function Get-UpdatePlan {
     # Les copier update d'un projet, dans l'ordre : dossier, fichier de réponses et --data de chaque brique.
     # Les réponses cachées (when: false) ne sont pas gardées par Copier : elles sont toutes repassées, comme à la création.
-    # Limite : Copier reconstruit l'ancienne version, base de sa fusion à trois voies, avec les seules réponses de son fichier.
-    # Une réponse cachée absente du fichier y prend sa valeur par défaut : Unrecorded la cite, pour le bilan.
+    # Unrecorded : les réponses passées qui ne sont pas enregistrées dans le fichier de réponses, donc cachées.
     param([Parameter(Mandatory)] $State)
     $data = Get-BrickData -Name $State.Name -Theme $State.Theme -Archi $State.Archi -Ports $State.Ports
     $data.Insert(0, 'harness', @("modules=$(ConvertTo-Json -Compress -InputObject @($State.Archi.Modules))"))
@@ -248,6 +247,17 @@ function Get-UpdatePlan {
                 })
         }
     }
+}
+
+function Get-UpdateRefusal {
+    # Raison de refuser la mise à jour, ou $null. Copier rend sa fusion (ancienne et nouvelle version) sans les réponses
+    # cachées, même passées par --data : un fichier qui en dépend pourrait garder son ancien contenu sans signal, ou recevoir
+    # la variante des valeurs par défaut. Une brique dont une réponse passée n'est pas enregistrée n'est donc pas mise à jour.
+    param([Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Plan)
+    $hidden = @($Plan | Where-Object { $_.Unrecorded })
+    if (-not $hidden) { return $null }
+    $list = ($hidden | ForEach-Object { "$($_.Brick) ($($_.Unrecorded -join ', '))" }) -join ', '
+    "Réponses cachées non enregistrées : $list. Copier les ignore dans sa fusion, qui pourrait perdre sans signal des changements du template. Seules « React seul » et « .NET seul » se mettent à jour ainsi, jusqu'à ce que les templates enregistrent ces réponses ; sinon, comparer à la main avec un rendu neuf de la brique."
 }
 
 function Format-RepoEntry {
@@ -673,6 +683,6 @@ function Set-DevSecret {
 }
 
 Export-ModuleMember -Function Get-ServicesRoot, Read-ReposConfig, Update-SessionPath, Get-ToolVersion, Get-UpgradeHint,
-    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
+    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
     New-DevSecretValue, Get-DevSecretKeys, Get-DevSecretEntries, Read-DevSecretValue, Assert-DevSecretTarget, Set-DevSecret,
     Get-DeclaredFrontPort, Get-DeclaredBackPort, Get-DeclaredDbPort, Get-PortUsage, Get-NextPortBlock, Get-ProjectPorts, Test-PortRegistry
