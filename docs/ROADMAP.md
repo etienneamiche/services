@@ -268,7 +268,7 @@ Release **v0.3.0**.
 - **Une CI minimale des apps**, avancée de la phase 10. Comme tout fichier commun à la racine d'une app, son workflow vient du harness (cadrage §3). À chaque tag, il construit les images de l'app (front, back, migration) et les pousse, privées, sur GHCR. Il installe les paquets de `libs` depuis npm et nuget.org, sans jeton, et pousse avec le `GITHUB_TOKEN` du workflow (`permissions` : `contents: read` et `packages: write`). Ni tests, ni GitVersion, ni PR dans `homelab` : ils restent en phase 10.
 
 **Tests et critère de sortie.**
-- Les combinaisons « .NET seul », « .NET + BDD », « .NET + React + BDD » et « … + auth » sont générées, lancées et passent le doctor. Les fronts avec backend sont générés avec `api: openapi`, et leur client, généré depuis la spécification OpenAPI du back, appelle l'API en local.
+- Les combinaisons « .NET seul », « .NET + BDD », « .NET + React », « .NET + React + BDD » et « … + auth » sont générées, lancées et passent le doctor. Les fronts avec backend sont générés avec `api: openapi`, et leur client, généré depuis la spécification OpenAPI du back, appelle l'API en local.
 - `google` est généré et compile avec `auth: oidc` ; la connexion Google réelle s'éprouve avec Authentik, en phase 11.
 - **`analyzers.globalconfig` tourne sur du vrai code.**
 - **Aucun fichier de secret en clair** n'apparaît sur le disque pendant leur exécution.

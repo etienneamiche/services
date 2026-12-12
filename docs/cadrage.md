@@ -94,6 +94,7 @@ Toutes les archis se fabriquent **par composition, dans un seul dépôt**. Copie
 | Archi | Briques |
 |---|---|
 | React seul | harness + react |
+| .NET + React | harness + react + dotnet ; le front reçoit `api: openapi` |
 | .NET + React + BDD | harness + react + dotnet, `postgres: true` |
 | … + auth | idem, `auth: oidc` (ou `forward-auth`) |
 | Python + React | harness + react + python |
