@@ -11,7 +11,8 @@ deliverables:
     - { label: "template-dotnet (minimal APIs en tranches verticales, test d'architecture NetArchTest)", done: true }
     - { label: "Option postgres (Docker en local, migrateur commun, db.ps1)", done: true }
     - { label: "Option auth, désactivée en local", done: false }
-    - { label: "Options de template-react avec backend : api openapi, auth, google", done: false }
+    - { label: "Option api openapi de template-react (client Orval, proxy /api, lancement groupé du harness)", done: true }
+    - { label: "Options de template-react avec backend : auth, google", done: false }
     - { label: "libs : MarbleStudio.Hosting et l'exécutable de migration, publiés par la CI ; release-lib.ps1", done: false }
     - { label: "Secrets de dev : sops exec-env par launch.ps1, secret-new.ps1 et secret-set.ps1", done: true }
     - { label: "setup-workstation.ps1 : SDK .NET 11 et csharp-ls", done: true }
@@ -45,7 +46,7 @@ commands:
       - { cmd: "./scripts/pull-all.ps1", what: "Clone les dépôts actifs de repos.yaml, met à jour les autres, puis régénère cette page" }
       - { cmd: "./scripts/build-site.ps1", what: "Régénère cette page seule (-Offline : sans gh)" }
       - { cmd: "./scripts/harness-doctor.ps1", what: "Doctor du harness sur tous les dépôts actifs (-Fix, -Deep, -Offline)" }
-      - { cmd: "./scripts/new-project.ps1 -Name <app>", what: "Crée un projet « React seul » (harness et template-react), « .NET seul » (harness et template-dotnet, -Frontend none -Backend dotnet) ou « .NET + BDD » (idem, -Postgres ; Docker requis), dépôt GitHub privé, repos.yaml, codegraph (-Theme tech | app | spare ; -Local : sans GitHub ; -WhatIf)" }
+      - { cmd: "./scripts/new-project.ps1 -Name <app>", what: "Crée un projet « React seul » (harness et template-react), « .NET seul » (harness et template-dotnet, -Frontend none -Backend dotnet), « .NET + BDD » (idem, -Postgres ; Docker requis), « .NET + React » (-Backend dotnet : front relié au back par son client OpenAPI) ou « .NET + React + BDD » (idem, -Postgres), dépôt GitHub privé, repos.yaml, codegraph (-Theme tech | app | spare ; -Local : sans GitHub ; -WhatIf)" }
       - { cmd: "./scripts/release-lib.ps1 -Package <paquet>", what: "Tague un paquet de libs (ui, hosting, migrator) à la version de son manifeste, sur origin/main ; la CI le publie (-WhatIf : montre le tag)", doc: libs/README.md }
       - { cmd: "./scripts/launch.ps1 <app>", what: "Lance l'app en local par son scripts/launch.ps1 (-DryRun : affiche les commandes)" }
       - { cmd: "./scripts/github-setup.ps1", what: "Labels communs, ruleset de main et Project « services » sur GitHub" }
