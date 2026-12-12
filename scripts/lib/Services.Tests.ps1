@@ -321,6 +321,12 @@ Describe 'Mise à jour d''un projet' {
             Get-UpdateRefusal -Plan @(Get-UpdatePlan -State (Resolve-ProjectState -Name 'vitrine' -Config $config -Root $root)) | Should -BeNullOrEmpty
         }
 
+        It 'laisse passer « .NET seul » et refuse « .NET + BDD »' {
+            New-Project $root 'api-seule' 5270 -Back | Out-Null
+            Get-UpdateRefusal -Plan @(Get-UpdatePlan -State (Resolve-ProjectState -Name 'api-seule' -Config $config -Root $root)) | Should -BeNullOrEmpty
+            Get-UpdateRefusal -Plan @(Get-UpdatePlan -State (Resolve-ProjectState -Name 'essai' -Config $config -Root $root)) | Should -BeLike '*: dotnet (postgres, db_port).*'
+        }
+
         It 'ne refuse plus une brique dont les réponses cachées sont enregistrées' {
             $state = Resolve-ProjectState -Name 'atelier' -Config $config -Root $root
             foreach ($k in 'has_backend', 'api', 'back_port') { $state.Bricks.react[$k] = 'x' }

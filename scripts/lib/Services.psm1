@@ -257,7 +257,7 @@ function Get-UpdateRefusal {
     $hidden = @($Plan | Where-Object { $_.Unrecorded })
     if (-not $hidden) { return $null }
     $list = ($hidden | ForEach-Object { "$($_.Brick) ($($_.Unrecorded -join ', '))" }) -join ', '
-    "Réponses cachées non enregistrées : $list. Copier les ignore dans sa fusion, qui pourrait perdre sans signal des changements du template. Seules « React seul » et « .NET seul » se mettent à jour ainsi, jusqu'à ce que les templates enregistrent ces réponses ; sinon, comparer à la main avec un rendu neuf de la brique."
+    "Réponses cachées non enregistrées : $list. Copier les ignore dans sa fusion, qui pourrait perdre sans signal des changements du template. Le projet entier est refusé : seules « React seul » et « .NET seul » se mettent à jour ainsi, jusqu'à ce que les templates enregistrent ces réponses. Le harness reste à jour par son propre copier update ; une brique, en la comparant à la main avec un rendu neuf."
 }
 
 function Format-RepoEntry {

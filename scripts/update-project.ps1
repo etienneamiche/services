@@ -1,7 +1,7 @@
 #Requires -Version 7.4
 <#
 .SYNOPSIS
-    Met à jour le harness et les briques d'un projet à leur dernier tag, réponses cachées comprises.
+    Met à jour le harness et les briques d'un projet à leur dernier tag (pour l'instant « React seul » et « .NET seul »).
 
 .DESCRIPTION
     Dans le dossier du projet :
@@ -25,9 +25,10 @@
     Limite de Copier : une question cachée (when: false) l'est aussi dans les deux rendus qu'il compare pour sa
     fusion, l'ancienne et la nouvelle version, même passée par --data. Un fichier qui dépend d'une telle réponse
     pourrait garder son ancien contenu, sans signal, ou recevoir la variante des valeurs par défaut. Le script
-    refuse donc, avant toute écriture, une brique dont une réponse cachée n'est pas enregistrée dans son fichier
-    de réponses (« .NET + React », base) : seules « React seul » et « .NET seul » se mettent à jour ainsi, jusqu'à
-    ce que les templates enregistrent ces réponses.
+    refuse donc tout le projet, avant toute écriture, dès qu'une brique a une réponse cachée non enregistrée dans
+    son fichier de réponses (« .NET + React », base) : les briques partagent ces réponses croisées. Seules
+    « React seul » et « .NET seul » se mettent à jour ainsi, jusqu'à ce que les templates enregistrent ces réponses.
+    Le harness, sans réponse cachée, reste à jour par son propre copier update.
 
 .PARAMETER Name
     Nom du projet : son entrée de repos.yaml, ou son dossier services/<Name> pour un projet -Local.
