@@ -137,6 +137,129 @@ function Get-BrickData {
     $data
 }
 
+# --- Briques d'un projet existant (update-project.ps1) ----------------------------------
+
+# Fichier de réponses de chaque brique, relatif au dossier du projet. L'ordre est celui des mises à jour :
+# le harness d'abord, car son copier update refuse un dépôt dont un dossier a changé.
+$script:BrickAnswers = [ordered]@{
+    harness = '.copier-answers.harness.yml'
+    react   = 'frontend/.copier-answers.react.yml'
+    dotnet  = 'backend/.copier-answers.dotnet.yml'
+}
+
+function Read-CopierAnswers {
+    # Réponses de premier niveau d'un fichier de réponses de Copier (clé: valeur), en texte. Les listes sont ignorées.
+    param([Parameter(Mandatory)] [string] $Path)
+    $answers = [ordered]@{}
+    foreach ($line in Get-Content -LiteralPath $Path) {
+        if ($line -match '^([_A-Za-z][\w]*):\s*(.*?)\s*$' -and $Matches[2] -ne '') { $answers[$Matches[1]] = $Matches[2].Trim("'", '"') }
+    }
+    $answers
+}
+
+function Get-ProjectBricks {
+    # Briques présentes dans le dossier d'un projet, d'après leurs fichiers de réponses : nom → réponses (dont _commit).
+    param([Parameter(Mandatory)] [string] $Path)
+    $bricks = [ordered]@{}
+    foreach ($brick in $script:BrickAnswers.Keys) {
+        $file = Join-Path $Path $script:BrickAnswers[$brick]
+        if (Test-Path -LiteralPath $file -PathType Leaf) { $bricks[$brick] = Read-CopierAnswers -Path $file }
+    }
+    $bricks
+}
+
+function Resolve-ProjectState {
+    # Archi, thème et ports d'un projet existant, pour le mettre à jour : depuis repos.yaml (app active), sinon depuis
+    # le disque (projet -Local : briques présentes, ports déclarés). Lève une erreur si le projet est inconnu, si son archi
+    # n'est pas acceptée, ou si repos.yaml annonce une brique absente du disque (ou l'inverse).
+    param(
+        [Parameter(Mandatory)] [string] $Name,
+        [Parameter(Mandatory)] $Config,
+        [string] $Root = (Get-ServicesRoot)
+    )
+    if ($Name -cnotmatch '^[a-z][a-z0-9-]*$') { throw "« $Name » n'est pas un nom de projet." }
+    $repo = @($Config.repos | Where-Object { $_.name -eq $Name }) | Select-Object -First 1
+    $path = if ($repo) { Get-RepoPath $repo $Root } else { Join-Path $Root $Name }
+    if ($repo -and ($repo.kind -ne 'app' -or $repo.status -ne 'active')) {
+        throw "« $Name » est « $($repo.kind) », « $($repo.status) » dans repos.yaml : seules les apps actives se mettent à jour ainsi."
+    }
+    if (-not (Test-Path -LiteralPath $path -PathType Container)) { throw "$path absent : ni cloné (pull-all.ps1), ni généré (new-project.ps1)." }
+    $bricks = Get-ProjectBricks -Path $path
+    if (-not $bricks.Contains('harness')) { throw "$path n'a pas de .copier-answers.harness.yml : ce n'est pas un projet créé par new-project.ps1." }
+    $hasDb = [bool] (Get-DeclaredDbPort -Path $path)
+
+    if ($repo) {
+        if (-not $repo.ContainsKey('archi')) { throw "« $Name » n'a pas de bloc archi dans repos.yaml." }
+        $shape = Get-PortShapeProblem -Repo $repo
+        if ($shape) { throw $shape }
+        $a = $repo.archi
+        $archi = Resolve-ProjectArchi -Frontend $a.frontend -Backend $a.backend -Postgres ([bool] $a.postgres) -Auth $a.auth
+        $theme = if ($repo.ContainsKey('theme')) { [string] $repo.theme } else { 'app' }
+        $ports = [ordered]@{}
+        if ($repo.ContainsKey('ports')) {
+            foreach ($k in $script:PortOffsets.Keys) { if ($repo.ports.Contains($k)) { $ports[$k] = [int] "$($repo.ports[$k])" } }
+        }
+        $source = 'repos.yaml'
+        $gaps = @(
+            if (($archi.Frontend -eq 'react') -ne $bricks.Contains('react')) { "front (frontend: $($archi.Frontend))" }
+            if (($archi.Backend -eq 'dotnet') -ne $bricks.Contains('dotnet')) { "back (backend: $($archi.Backend))" }
+            if ($archi.Postgres -ne $hasDb) { "base (postgres: $($archi.Postgres.ToString().ToLower()))" }
+        )
+        if ($gaps) { throw "repos.yaml et $path ne décrivent pas les mêmes briques : $($gaps -join ', ')." }
+    }
+    else {
+        $archi = Resolve-ProjectArchi -Frontend $(if ($bricks.Contains('react')) { 'react' } else { 'none' }) `
+            -Backend $(if ($bricks.Contains('dotnet')) { 'dotnet' } else { 'none' }) -Postgres $hasDb
+        $theme = if ($bricks.Contains('react') -and $bricks.react.Contains('theme')) { $bricks.react.theme } else { 'app' }
+        $ports = [ordered]@{}
+        foreach ($brick in $script:PortOffsets.Keys) {
+            $port = Get-DeclaredPort $brick $path
+            if ($port) { $ports[$brick] = $port }
+        }
+        $source = 'disque'
+    }
+    $missing = @((Get-ProjectPorts -Block 0 -Archi $archi).Keys | Where-Object { -not $ports.Contains($_) })
+    if ($missing) { throw "« $Name » n'a pas de port pour : $($missing -join ', ') ($source)." }
+    # Le nom que le harness a enregistré : une mise à jour ne renomme pas le projet, même si son dossier a changé de nom.
+    $projectName = if ($bricks.harness.Contains('project_name')) { $bricks.harness.project_name } else { $Name }
+    [pscustomobject]@{ Name = $projectName; Path = $path; Archi = $archi; Theme = $theme; Ports = $ports; Source = $source; Bricks = $bricks }
+}
+
+function Get-UpdatePlan {
+    # Les copier update d'un projet, dans l'ordre : dossier, fichier de réponses et --data de chaque brique.
+    # Les réponses cachées (when: false) ne sont pas gardées par Copier : elles sont toutes repassées, comme à la création.
+    # Unrecorded : les réponses passées qui ne sont pas enregistrées dans le fichier de réponses, donc cachées.
+    param([Parameter(Mandatory)] $State)
+    $data = Get-BrickData -Name $State.Name -Theme $State.Theme -Archi $State.Archi -Ports $State.Ports
+    $data.Insert(0, 'harness', @("modules=$(ConvertTo-Json -Compress -InputObject @($State.Archi.Modules))"))
+    foreach ($brick in $script:BrickAnswers.Keys) {
+        if (-not $data.Contains($brick)) { continue }
+        $relative = $script:BrickAnswers[$brick]
+        [pscustomobject]@{
+            Brick   = $brick
+            Dir     = Split-Path $relative -Parent
+            Answers = Split-Path $relative -Leaf
+            From       = $State.Bricks[$brick]._commit
+            Data       = @($data[$brick])
+            # modules est une liste, que Read-CopierAnswers ignore : le harness n'a pas de réponse cachée.
+            Unrecorded = @(if ($brick -ne 'harness') {
+                    $data[$brick] | ForEach-Object { ($_ -split '=', 2)[0] } | Where-Object { -not $State.Bricks[$brick].Contains($_) }
+                })
+        }
+    }
+}
+
+function Get-UpdateRefusal {
+    # Raison de refuser la mise à jour, ou $null. Copier rend sa fusion (ancienne et nouvelle version) sans les réponses
+    # cachées, même passées par --data : un fichier qui en dépend pourrait garder son ancien contenu sans signal, ou recevoir
+    # la variante des valeurs par défaut. Une brique dont une réponse passée n'est pas enregistrée n'est donc pas mise à jour.
+    param([Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Plan)
+    $hidden = @($Plan | Where-Object { $_.Unrecorded })
+    if (-not $hidden) { return $null }
+    $list = ($hidden | ForEach-Object { "$($_.Brick) ($($_.Unrecorded -join ', '))" }) -join ', '
+    "Réponses cachées non enregistrées : $list. Copier les ignore dans sa fusion, qui pourrait perdre sans signal des changements du template. Le projet entier est refusé : seules « React seul » et « .NET seul » se mettent à jour ainsi, jusqu'à ce que les templates enregistrent ces réponses. Le harness reste à jour par son propre copier update ; une brique, en la comparant à la main avec un rendu neuf."
+}
+
 function Format-RepoEntry {
     # Entrée repos.yaml d'une app créée par new-project.ps1, ajoutée en texte pour garder les commentaires du fichier.
     # Le thème n'est écrit que pour une app qui a un front (cadrage §11).
@@ -560,6 +683,6 @@ function Set-DevSecret {
 }
 
 Export-ModuleMember -Function Get-ServicesRoot, Read-ReposConfig, Update-SessionPath, Get-ToolVersion, Get-UpgradeHint,
-    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
+    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
     New-DevSecretValue, Get-DevSecretKeys, Get-DevSecretEntries, Read-DevSecretValue, Assert-DevSecretTarget, Set-DevSecret,
     Get-DeclaredFrontPort, Get-DeclaredBackPort, Get-DeclaredDbPort, Get-PortUsage, Get-NextPortBlock, Get-ProjectPorts, Test-PortRegistry

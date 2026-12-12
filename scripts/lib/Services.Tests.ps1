@@ -186,6 +186,164 @@ Describe 'Get-BrickData' {
     }
 }
 
+Describe 'Mise à jour d''un projet' {
+    BeforeAll {
+        # Un projet de test : fichiers de réponses de chaque brique (et compose.yaml pour la base), comme new-project.ps1 les laisse.
+        function New-Project([string] $Root, [string] $Name, [int] $Block, [switch] $Front, [switch] $Back, [switch] $Db) {
+            $dir = Join-Path $Root $Name
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            Set-Content (Join-Path $dir '.copier-answers.harness.yml') "# Généré par Copier`n_commit: v0.6.0`n_src_path: gh:o/harness`nkind: app`nmodules:`n- react`nproject_name: $Name"
+            if ($Front) {
+                New-Item -ItemType Directory -Force (Join-Path $dir 'frontend') | Out-Null
+                Set-Content (Join-Path $dir 'frontend' '.copier-answers.react.yml') "_commit: v0.2.0`n_src_path: gh:o/template-react`nport: $Block`nproject_name: $Name`ntheme: 'tech'"
+            }
+            if ($Back) {
+                New-Item -ItemType Directory -Force (Join-Path $dir 'backend') | Out-Null
+                Set-Content (Join-Path $dir 'backend' '.copier-answers.dotnet.yml') "_commit: v0.3.0`n_src_path: gh:o/template-dotnet`nport: $($Block + 1)`nproject_name: $Name"
+            }
+            if ($Db) {
+                Set-Content (Join-Path $dir 'backend' 'compose.yaml') "services:`n  db:`n    ports:`n      - `"127.0.0.1:$($Block + 2):5432`"`n"
+            }
+            $dir
+        }
+        $root = Join-Path $TestDrive 'maj'
+        $front = New-Project $root 'vitrine' 5210 -Front
+        $full = New-Project $root 'atelier' 5230 -Front -Back -Db
+        New-Project $root 'essai' 5240 -Back -Db | Out-Null
+        New-Project $root 'manque' 5250 -Front | Out-Null
+        New-Item -ItemType Directory -Force (Join-Path $root 'vide') | Out-Null
+        function Get-Entry([string] $Name, [hashtable] $Archi, [hashtable] $Ports, [string] $Theme = 'app') {
+            @{ name = $Name; kind = 'app'; status = 'active'; fullPath = (Join-Path $root $Name); theme = $Theme; archi = $Archi; ports = $Ports }
+        }
+        $config = @{ repos = @(
+                (Get-Entry 'vitrine' @{ frontend = 'react'; backend = 'none'; postgres = $false; auth = 'none' } @{ front = 5210 })
+                (Get-Entry 'atelier' @{ frontend = 'react'; backend = 'dotnet'; postgres = $true; auth = 'none' } @{ front = 5230; back = 5231; db = 5232 })
+                (Get-Entry 'manque' @{ frontend = 'react'; backend = 'dotnet'; postgres = $false; auth = 'none' } @{ front = 5250; back = 5251 })
+                @{ name = 'libs'; kind = 'libs'; status = 'active'; fullPath = (Join-Path $root 'libs') }
+            )
+        }
+    }
+
+    Context 'Read-CopierAnswers et Get-ProjectBricks' {
+        It 'lit les réponses de premier niveau, sans guillemets, et ignore les listes et les commentaires' {
+            $answers = Read-CopierAnswers -Path (Join-Path $front 'frontend' '.copier-answers.react.yml')
+            $answers._commit | Should -Be 'v0.2.0'
+            $answers.theme | Should -Be 'tech'
+            $harness = Read-CopierAnswers -Path (Join-Path $front '.copier-answers.harness.yml')
+            $harness.Contains('modules') | Should -BeFalse
+            $harness.kind | Should -Be 'app'
+        }
+
+        It 'trouve les briques présentes, dans l''ordre des mises à jour' {
+            @((Get-ProjectBricks -Path $full).Keys) | Should -Be @('harness', 'react', 'dotnet')
+            @((Get-ProjectBricks -Path $front).Keys) | Should -Be @('harness', 'react')
+        }
+    }
+
+    Context 'Resolve-ProjectState' {
+        It 'prend archi, thème et ports dans repos.yaml pour une app connue' {
+            $state = Resolve-ProjectState -Name 'atelier' -Config $config -Root $root
+            $state.Source | Should -Be 'repos.yaml'
+            $state.Archi.Name | Should -Be '.NET + React + BDD'
+            $state.Theme | Should -Be 'app'
+            @($state.Ports.Values) | Should -Be @(5230, 5231, 5232)
+        }
+
+        It 'lit un projet -Local sur le disque : briques, base, thème et ports déclarés' {
+            $state = Resolve-ProjectState -Name 'essai' -Config $config -Root $root
+            $state.Source | Should -Be 'disque'
+            $state.Archi.Name | Should -Be '.NET + BDD'
+            @($state.Ports.Keys) | Should -Be @('back', 'db')
+            @($state.Ports.Values) | Should -Be @(5241, 5242)
+        }
+
+        It 'garde le nom enregistré par le harness, même dans un dossier renommé' {
+            $copy = Join-Path $root 'copie'
+            Copy-Item -Recurse $front $copy
+            (Resolve-ProjectState -Name 'copie' -Config $config -Root $root).Name | Should -Be 'vitrine'
+        }
+
+        It 'refuse une app dont repos.yaml annonce une brique absente du disque' {
+            { Resolve-ProjectState -Name 'manque' -Config $config -Root $root } | Should -Throw '*ne décrivent pas les mêmes briques : back (backend: dotnet)*'
+        }
+
+        It 'refuse une entrée de repos.yaml <Label>' -ForEach @(
+            @{ Label = 'qui ignore la base et le back du disque'; Archi = @{ frontend = 'react'; backend = 'none'; postgres = $false; auth = 'none' }; Ports = @{ front = 5230 }; Expected = '*mêmes briques : back (backend: none), base (postgres: false)*' }
+            @{ Label = 'qui ignore la base du disque'; Archi = @{ frontend = 'react'; backend = 'dotnet'; postgres = $false; auth = 'none' }; Ports = @{ front = 5230; back = 5231 }; Expected = '*mêmes briques : base (postgres: false)*' }
+            @{ Label = 'sans port pour une brique'; Archi = @{ frontend = 'react'; backend = 'dotnet'; postgres = $true; auth = 'none' }; Ports = @{ front = 5230; back = 5231 }; Expected = '*pas de port pour : db (repos.yaml)*' }
+            @{ Label = 'aux ports mal formés'; Archi = @{ frontend = 'react'; backend = 'dotnet'; postgres = $true; auth = 'none' }; Ports = 5230; Expected = '*ports doit être une table*' }
+            @{ Label = 'à l''archi refusée'; Archi = @{ frontend = 'react'; backend = 'dotnet'; postgres = $true; auth = 'oidc' }; Ports = @{ front = 5230; back = 5231; db = 5232 }; Expected = '*Archi non disponible*' }
+        ) {
+            $bad = @{ repos = @(@{ name = 'atelier'; kind = 'app'; status = 'active'; fullPath = $full; theme = 'app'; archi = $Archi; ports = $Ports }) }
+            { Resolve-ProjectState -Name 'atelier' -Config $bad -Root $root } | Should -Throw $Expected
+        }
+
+        It 'refuse une entrée de repos.yaml sans bloc archi' {
+            $bad = @{ repos = @(@{ name = 'atelier'; kind = 'app'; status = 'active'; fullPath = $full }) }
+            { Resolve-ProjectState -Name 'atelier' -Config $bad -Root $root } | Should -Throw '*pas de bloc archi*'
+        }
+
+        It 'refuse <Label>' -ForEach @(
+            @{ Label = 'un nom invalide'; Name = 'Vitrine'; Expected = '*pas un nom de projet*' }
+            @{ Label = 'un dépôt qui n''est pas une app'; Name = 'libs'; Expected = '*seules les apps actives*' }
+            @{ Label = 'un dossier absent'; Name = 'inconnu'; Expected = '*absent*' }
+            @{ Label = 'un dossier sans harness'; Name = 'vide'; Expected = '*pas de .copier-answers.harness.yml*' }
+        ) {
+            { Resolve-ProjectState -Name $Name -Config $config -Root $root } | Should -Throw $Expected
+        }
+    }
+
+    Context 'Get-UpdatePlan' {
+        It 'met à jour le harness d''abord, puis chaque brique, avec toutes ses réponses cachées' {
+            $plan = @(Get-UpdatePlan -State (Resolve-ProjectState -Name 'atelier' -Config $config -Root $root))
+            $plan.Brick | Should -Be @('harness', 'react', 'dotnet')
+            $plan[0].Dir | Should -Be ''
+            $plan[0].Answers | Should -Be '.copier-answers.harness.yml'
+            $plan[0].From | Should -Be 'v0.6.0'
+            $plan[0].Data | Should -Be @('modules=["react","dotnet"]')
+            $plan[1].Dir | Should -Be 'frontend'
+            $plan[1].Answers | Should -Be '.copier-answers.react.yml'
+            $plan[1].Data | Should -Be @('project_name=atelier', 'theme=app', 'port=5230', 'has_backend=true', 'api=openapi', 'back_port=5231')
+            $plan[2].Dir | Should -Be 'backend'
+            $plan[2].Data | Should -Be @('project_name=atelier', 'port=5231', 'has_frontend=true', 'postgres=true', 'db_port=5232')
+        }
+
+        It 'cite les réponses cachées absentes des fichiers de réponses, que Copier ne mettra pas dans sa base de fusion' {
+            $plan = @(Get-UpdatePlan -State (Resolve-ProjectState -Name 'atelier' -Config $config -Root $root))
+            $plan[0].Unrecorded | Should -BeNullOrEmpty
+            $plan[1].Unrecorded | Should -Be @('has_backend', 'api', 'back_port')
+            $plan[2].Unrecorded | Should -Be @('has_frontend', 'postgres', 'db_port')
+        }
+
+        It 'refuse une app aux réponses cachées non enregistrées, en les citant, et laisse passer « React seul »' {
+            $plan = @(Get-UpdatePlan -State (Resolve-ProjectState -Name 'atelier' -Config $config -Root $root))
+            Get-UpdateRefusal -Plan $plan | Should -BeLike '*react (has_backend, api, back_port), dotnet (has_frontend, postgres, db_port)*'
+            Get-UpdateRefusal -Plan @(Get-UpdatePlan -State (Resolve-ProjectState -Name 'vitrine' -Config $config -Root $root)) | Should -BeNullOrEmpty
+        }
+
+        It 'laisse passer « .NET seul » et refuse « .NET + BDD »' {
+            New-Project $root 'api-seule' 5270 -Back | Out-Null
+            Get-UpdateRefusal -Plan @(Get-UpdatePlan -State (Resolve-ProjectState -Name 'api-seule' -Config $config -Root $root)) | Should -BeNullOrEmpty
+            Get-UpdateRefusal -Plan @(Get-UpdatePlan -State (Resolve-ProjectState -Name 'essai' -Config $config -Root $root)) | Should -BeLike '*: dotnet (postgres, db_port).*'
+        }
+
+        It 'ne refuse plus une brique dont les réponses cachées sont enregistrées' {
+            $state = Resolve-ProjectState -Name 'atelier' -Config $config -Root $root
+            foreach ($k in 'has_backend', 'api', 'back_port') { $state.Bricks.react[$k] = 'x' }
+            foreach ($k in 'has_frontend', 'postgres', 'db_port') { $state.Bricks.dotnet[$k] = 'x' }
+            Get-UpdateRefusal -Plan @(Get-UpdatePlan -State $state) | Should -BeNullOrEmpty
+        }
+
+        It 'ne met à jour que le harness et le front d''une app « React seul »' {
+            $plan = @(Get-UpdatePlan -State (Resolve-ProjectState -Name 'vitrine' -Config $config -Root $root))
+            $plan.Brick | Should -Be @('harness', 'react')
+            $plan[0].Data | Should -Be @('modules=["react"]')
+            $plan[1].Data | Should -Be @('project_name=vitrine', 'theme=app', 'port=5210')
+            $plan.Unrecorded | Should -BeNullOrEmpty
+        }
+    }
+}
+
 Describe 'Ports locaux' {
     BeforeAll {
         function New-App([string] $Root, [string] $Name, [int] $Port) {
