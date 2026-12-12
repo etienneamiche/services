@@ -76,14 +76,25 @@ Describe 'Resolve-ProjectArchi' {
         $archi.Modules | Should -Be @('dotnet')
     }
 
+    It 'accepte <Label>, avec les modules react et dotnet' -ForEach @(
+        @{ Label = '.NET + React'; Postgres = $false }
+        @{ Label = '.NET + React + BDD'; Postgres = $true }
+    ) {
+        $archi = Resolve-ProjectArchi -Backend dotnet -Postgres $Postgres
+        $archi.Name | Should -Be $Label
+        $archi.Frontend | Should -Be 'react'
+        $archi.Postgres | Should -Be $Postgres
+        $archi.Modules | Should -Be @('react', 'dotnet')
+    }
+
     It 'refuse <Label>, qui n''existe pas encore, en citant les archis existantes' -ForEach @(
-        @{ Label = '.NET + React'; Splat = @{ Backend = 'dotnet' } }
+        @{ Label = '.NET + React + auth'; Splat = @{ Backend = 'dotnet'; Auth = 'oidc' } }
         @{ Label = 'React + auth'; Splat = @{ Auth = 'oidc' } }
         @{ Label = 'React + BDD'; Splat = @{ Postgres = $true } }
         @{ Label = '.NET + BDD + auth'; Splat = @{ Frontend = 'none'; Backend = 'dotnet'; Postgres = $true; Auth = 'oidc' } }
         @{ Label = 'Python seul'; Splat = @{ Frontend = 'none'; Backend = 'python' } }
     ) {
-        { Resolve-ProjectArchi @Splat } | Should -Throw '*« React seul », « .NET seul », « .NET + BDD »*voir la roadmap*'
+        { Resolve-ProjectArchi @Splat } | Should -Throw '*« React seul », « .NET seul », « .NET + BDD », « .NET + React », « .NET + React + BDD »*voir la roadmap*'
     }
 
     It 'refuse un projet sans front ni back' {
@@ -138,6 +149,40 @@ Describe 'Format-RepoEntry' {
         $repo.ports.back | Should -Be 5251
         $repo.ports.db | Should -Be 5252
         $repo.ports.Count | Should -Be 2
+    }
+}
+
+Describe 'Get-BrickData' {
+    BeforeAll {
+        function Get-Data($Splat) {
+            $archi = Resolve-ProjectArchi @Splat
+            Get-BrickData -Name 'atelier' -Theme 'tech' -Archi $archi -Ports (Get-ProjectPorts -Block 5260 -Archi $archi)
+        }
+    }
+
+    It 'ne donne au front seul que son nom, son thème et son port' {
+        $data = Get-Data @{}
+        @($data.Keys) | Should -Be @('react')
+        $data.react | Should -Be @('project_name=atelier', 'theme=tech', 'port=5260')
+    }
+
+    It 'ne donne au back seul que son nom et son port, plus sa base avec -Postgres' {
+        (Get-Data @{ Frontend = 'none'; Backend = 'dotnet' }).dotnet | Should -Be @('project_name=atelier', 'port=5261')
+        $data = Get-Data @{ Frontend = 'none'; Backend = 'dotnet'; Postgres = $true }
+        @($data.Keys) | Should -Be @('dotnet')
+        $data.dotnet | Should -Be @('project_name=atelier', 'port=5261', 'postgres=true', 'db_port=5262')
+    }
+
+    It 'relie le front et le back de « .NET + React + BDD » par leurs réponses croisées' {
+        $data = Get-Data @{ Backend = 'dotnet'; Postgres = $true }
+        $data.react | Should -Be @('project_name=atelier', 'theme=tech', 'port=5260', 'has_backend=true', 'api=openapi', 'back_port=5261')
+        $data.dotnet | Should -Be @('project_name=atelier', 'port=5261', 'has_frontend=true', 'postgres=true', 'db_port=5262')
+    }
+
+    It 'relie aussi le front et le back de « .NET + React », sans base' {
+        $data = Get-Data @{ Backend = 'dotnet' }
+        $data.react | Should -Contain 'back_port=5261'
+        $data.dotnet | Should -Be @('project_name=atelier', 'port=5261', 'has_frontend=true')
     }
 }
 

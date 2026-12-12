@@ -67,6 +67,8 @@ $script:AcceptedArchis = @(
     [ordered]@{ Name = 'React seul'; Frontend = 'react'; Backend = 'none'; Postgres = $false; Auth = 'none'; Modules = @('react') }
     [ordered]@{ Name = '.NET seul'; Frontend = 'none'; Backend = 'dotnet'; Postgres = $false; Auth = 'none'; Modules = @('dotnet') }
     [ordered]@{ Name = '.NET + BDD'; Frontend = 'none'; Backend = 'dotnet'; Postgres = $true; Auth = 'none'; Modules = @('dotnet') }
+    [ordered]@{ Name = '.NET + React'; Frontend = 'react'; Backend = 'dotnet'; Postgres = $false; Auth = 'none'; Modules = @('react', 'dotnet') }
+    [ordered]@{ Name = '.NET + React + BDD'; Frontend = 'react'; Backend = 'dotnet'; Postgres = $true; Auth = 'none'; Modules = @('react', 'dotnet') }
 )
 
 # Types de dépôt qui reçoivent scripts/launch.ps1 du harness (même condition que son dossier dans le template).
@@ -110,6 +112,29 @@ function Resolve-ProjectArchi {
         throw "Archi non disponible (frontend: $Frontend, backend: $Backend, postgres: $($Postgres.ToString().ToLower()), auth: $Auth) : seules $names existent pour l'instant, les autres arrivent plus tard (voir la roadmap)."
     }
     $match
+}
+
+function Get-BrickData {
+    # Réponses Copier de chaque brique de l'archi (`--data clé=valeur`), réponses croisées comprises : un front
+    # relié au back reçoit has_backend, api: openapi et le port du back ; le back reçoit has_frontend, et sa base.
+    # Ces questions sont cachées : Copier ne les garde pas, une mise à jour doit les repasser (archi et ports de repos.yaml).
+    param(
+        [Parameter(Mandatory)] [string] $Name,
+        [string] $Theme = 'app',
+        [Parameter(Mandatory)] $Archi,
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $Ports
+    )
+    $data = [ordered]@{}
+    if ($Archi.Frontend -eq 'react') {
+        $data.react = @("project_name=$Name", "theme=$Theme", "port=$($Ports.front)")
+        if ($Archi.Backend -eq 'dotnet') { $data.react += @('has_backend=true', 'api=openapi', "back_port=$($Ports.back)") }
+    }
+    if ($Archi.Backend -eq 'dotnet') {
+        $data.dotnet = @("project_name=$Name", "port=$($Ports.back)")
+        if ($Archi.Frontend -eq 'react') { $data.dotnet += 'has_frontend=true' }
+        if ($Archi.Postgres) { $data.dotnet += @('postgres=true', "db_port=$($Ports.db)") }
+    }
+    $data
 }
 
 function Format-RepoEntry {
@@ -535,6 +560,6 @@ function Set-DevSecret {
 }
 
 Export-ModuleMember -Function Get-ServicesRoot, Read-ReposConfig, Update-SessionPath, Get-ToolVersion, Get-UpgradeHint,
-    Test-ProjectName, Resolve-ProjectArchi, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
+    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
     New-DevSecretValue, Get-DevSecretKeys, Get-DevSecretEntries, Read-DevSecretValue, Assert-DevSecretTarget, Set-DevSecret,
     Get-DeclaredFrontPort, Get-DeclaredBackPort, Get-DeclaredDbPort, Get-PortUsage, Get-NextPortBlock, Get-ProjectPorts, Test-PortRegistry
