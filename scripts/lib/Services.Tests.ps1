@@ -181,7 +181,7 @@ Describe 'Get-BrickData' {
 
     It 'relie aussi le front et le back de « .NET + React », sans base' {
         $data = Get-Data @{ Backend = 'dotnet' }
-        $data.react | Should -Contain 'back_port=5261'
+        $data.react | Should -Be @('project_name=atelier', 'theme=tech', 'port=5260', 'has_backend=true', 'api=openapi', 'back_port=5261')
         $data.dotnet | Should -Be @('project_name=atelier', 'port=5261', 'has_frontend=true')
     }
 }
