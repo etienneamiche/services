@@ -294,7 +294,7 @@ Describe 'Mise à jour d''un projet' {
     }
 
     Context 'Get-UpdatePlan' {
-        It 'met à jour le harness d''abord, puis chaque brique, avec toutes ses réponses cachées' {
+        It 'met à jour le harness d''abord, puis chaque brique, avec toutes ses réponses de liaison' {
             $plan = @(Get-UpdatePlan -State (Resolve-ProjectState -Name 'atelier' -Config $config -Root $root))
             $plan.Brick | Should -Be @('harness', 'react', 'dotnet')
             $plan[0].Dir | Should -Be ''
@@ -308,16 +308,16 @@ Describe 'Mise à jour d''un projet' {
             $plan[2].Data | Should -Be @('project_name=atelier', 'port=5231', 'has_frontend=true', 'postgres=true', 'db_port=5232')
         }
 
-        It 'cite les réponses cachées absentes des fichiers de réponses, que Copier ne mettra pas dans sa base de fusion' {
+        It 'cite les réponses de liaison absentes des fichiers de réponses, que Copier ne mettra pas dans sa base de fusion' {
             $plan = @(Get-UpdatePlan -State (Resolve-ProjectState -Name 'atelier' -Config $config -Root $root))
             $plan[0].Unrecorded | Should -BeNullOrEmpty
             $plan[1].Unrecorded | Should -Be @('has_backend', 'api', 'back_port')
             $plan[2].Unrecorded | Should -Be @('has_frontend', 'postgres', 'db_port')
         }
 
-        It 'refuse une app aux réponses cachées non enregistrées, en les citant, et laisse passer « React seul »' {
+        It 'refuse une app aux réponses de liaison non enregistrées, en les citant, et laisse passer « React seul »' {
             $plan = @(Get-UpdatePlan -State (Resolve-ProjectState -Name 'atelier' -Config $config -Root $root))
-            Get-UpdateRefusal -Plan $plan | Should -BeLike '*react (has_backend, api, back_port), dotnet (has_frontend, postgres, db_port)*'
+            Get-UpdateRefusal -Plan $plan | Should -BeLike '*react (has_backend, api, back_port), dotnet (has_frontend, postgres, db_port)*avant template-react ou template-dotnet v0.4.0*'
             Get-UpdateRefusal -Plan @(Get-UpdatePlan -State (Resolve-ProjectState -Name 'vitrine' -Config $config -Root $root)) | Should -BeNullOrEmpty
         }
 
@@ -327,7 +327,7 @@ Describe 'Mise à jour d''un projet' {
             Get-UpdateRefusal -Plan @(Get-UpdatePlan -State (Resolve-ProjectState -Name 'essai' -Config $config -Root $root)) | Should -BeLike '*: dotnet (postgres, db_port).*'
         }
 
-        It 'ne refuse plus une brique dont les réponses cachées sont enregistrées' {
+        It 'ne refuse plus une brique dont les réponses de liaison sont enregistrées' {
             $state = Resolve-ProjectState -Name 'atelier' -Config $config -Root $root
             foreach ($k in 'has_backend', 'api', 'back_port') { $state.Bricks.react[$k] = 'x' }
             foreach ($k in 'has_frontend', 'postgres', 'db_port') { $state.Bricks.dotnet[$k] = 'x' }
@@ -341,6 +341,150 @@ Describe 'Mise à jour d''un projet' {
             $plan[1].Data | Should -Be @('project_name=vitrine', 'theme=app', 'port=5210')
             $plan.Unrecorded | Should -BeNullOrEmpty
         }
+    }
+
+    Context 'Resolve-AddTarget' {
+        It 'ajoute le back et sa base à « React seul », dans le bloc de ports du projet' {
+            $target = Resolve-AddTarget -State (Resolve-ProjectState -Name 'vitrine' -Config $config -Root $root) -Add dotnet -Postgres
+            $target.Archi.Name | Should -Be '.NET + React + BDD'
+            @($target.Ports.Keys) | Should -Be @('front', 'back', 'db')
+            @($target.Ports.Values) | Should -Be @(5210, 5211, 5212)
+        }
+
+        It 'ajoute le front à « .NET + BDD », en gardant la base' {
+            $target = Resolve-AddTarget -State (Resolve-ProjectState -Name 'essai' -Config $config -Root $root) -Add react
+            $target.Archi.Name | Should -Be '.NET + React + BDD'
+            @($target.Ports.Values) | Should -Be @(5240, 5241, 5242)
+        }
+
+        It 'ajoute un back sans base à « React seul »' {
+            (Resolve-AddTarget -State (Resolve-ProjectState -Name 'vitrine' -Config $config -Root $root) -Add dotnet).Archi.Name | Should -Be '.NET + React'
+        }
+
+        It 'refuse <Label>' -ForEach @(
+            @{ Label = 'un front déjà là'; Name = 'vitrine'; Add = 'react'; Postgres = $false; Expected = '*a déjà un front*' }
+            @{ Label = 'un back déjà là'; Name = 'essai'; Add = 'dotnet'; Postgres = $false; Expected = '*a déjà un back*' }
+            @{ Label = 'la seule base, ajoutée à un back existant'; Name = 'api-seule'; Add = 'dotnet'; Postgres = $true; Expected = '*ajouter sa seule base n''est pas possible*Program.cs*' }
+            @{ Label = '-Postgres avec le front'; Name = 'essai'; Add = 'react'; Postgres = $true; Expected = '*-Postgres va avec -Add dotnet*' }
+        ) {
+            if (-not (Test-Path (Join-Path $root 'api-seule'))) { New-Project $root 'api-seule' 5270 -Back | Out-Null }
+            $state = Resolve-ProjectState -Name $Name -Config $config -Root $root
+            { Resolve-AddTarget -State $state -Add $Add -Postgres:$Postgres } | Should -Throw $Expected
+        }
+
+        It 'refuse une base pour un nom de plus de 58 caractères' {
+            $state = Resolve-ProjectState -Name 'vitrine' -Config $config -Root $root
+            $state.Name = 'a' * 59
+            { Resolve-AddTarget -State $state -Add dotnet -Postgres } | Should -Throw '*58 caractères au plus (59 ici)*'
+        }
+    }
+
+    Context 'Get-AddPlan' {
+        It 'met à jour le harness et le front avec leurs nouvelles réponses, puis copie le back' {
+            $state = Resolve-ProjectState -Name 'vitrine' -Config $config -Root $root
+            $target = Resolve-AddTarget -State $state -Add dotnet -Postgres
+            $plan = @(Get-AddPlan -State $state -Target $target -Add dotnet)
+            $plan.Brick | Should -Be @('harness', 'react', 'dotnet')
+            $plan.Action | Should -Be @('update', 'update', 'copy')
+            $plan[0].Data | Should -Be @('modules=["react","dotnet"]')
+            $plan[1].Data | Should -Be @('project_name=vitrine', 'theme=app', 'port=5210', 'has_backend=true', 'api=openapi', 'back_port=5211')
+            $plan[2].Dir | Should -Be 'backend'
+            $plan[2].Data | Should -Be @('project_name=vitrine', 'port=5211', 'has_frontend=true', 'postgres=true', 'db_port=5212')
+        }
+
+        It 'copie le front avec le thème choisi et met à jour le back présent' {
+            $state = Resolve-ProjectState -Name 'essai' -Config $config -Root $root
+            $target = Resolve-AddTarget -State $state -Add react
+            $plan = @(Get-AddPlan -State $state -Target $target -Add react -Theme 'tech')
+            $plan.Action | Should -Be @('update', 'copy', 'update')
+            $plan[1].Data | Should -Be @('project_name=essai', 'theme=tech', 'port=5240', 'has_backend=true', 'api=openapi', 'back_port=5241')
+            $plan[2].Data | Should -Be @('project_name=essai', 'port=5241', 'has_frontend=true', 'postgres=true', 'db_port=5242')
+        }
+    }
+
+    Context 'Get-ProjectChanges' {
+        It 'liste les fichiers changés, un par fichier, et les conflits' {
+            $repo = Join-Path $TestDrive 'changes'
+            git init --quiet $repo
+            Set-Content (Join-Path $repo 'a.txt') 'a'
+            git -C $repo add a.txt
+            git -C $repo -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit --quiet -m a
+            Set-Content (Join-Path $repo 'a.txt') 'b'
+            New-Item -ItemType Directory (Join-Path $repo 'nouveau dossier') | Out-Null
+            Set-Content (Join-Path $repo 'nouveau dossier' 'b.txt') 'b'
+            $changes = Get-ProjectChanges -Path $repo
+            $changes.Changed | Should -Be @('a.txt', 'nouveau dossier/b.txt')
+            $changes.Conflicts | Should -BeNullOrEmpty
+        }
+    }
+}
+
+Describe 'Get-LatestTag' {
+    It 'donne le plus haut tag vX.Y.Z, dans l''ordre des versions et non du texte' {
+        $repo = Join-Path $TestDrive 'tags'
+        git init --quiet $repo
+        git -C $repo -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit --quiet --allow-empty -m a
+        foreach ($tag in 'v0.9.0', 'v0.10.0', 'v0.2.1', 'latest', 'v1.0.0-rc1') { git -C $repo tag $tag }
+        Get-LatestTag -Source $repo | Should -Be 'v0.10.0'
+    }
+
+    It 'renvoie $null sans tag de cette forme, et lève une erreur sur une source illisible' {
+        $repo = Join-Path $TestDrive 'sans-tag'
+        git init --quiet $repo
+        Get-LatestTag -Source $repo | Should -BeNullOrEmpty
+        { Get-LatestTag -Source (Join-Path $TestDrive 'absent') } | Should -Throw '*Impossible de lire les tags*'
+    }
+}
+
+Describe 'Update-RepoEntryText' {
+    BeforeAll {
+        $archi = Resolve-ProjectArchi -Frontend react -Backend dotnet -Postgres $true
+        $ports = [ordered]@{ front = 5210; back = 5211; db = 5212 }
+        $text = @(
+            '# Dépôts'
+            'repos:'
+            '  - name: demo-stack'
+            '    kind: app'
+            '    visibility: private'
+            '    status: active       # phase 6'
+            '    theme: app'
+            '    archi: { frontend: react, backend: none, postgres: false, auth: none }'
+            '    ports: { front: 5210 }'
+            ''
+            '  - name: autre'
+            '    kind: app'
+        ) -join "`n"
+    }
+
+    It 'remplace archi et ports de l''entrée, sans toucher au reste ni aux commentaires' {
+        $new = Update-RepoEntryText -Text $text -Name 'demo-stack' -Theme 'app' -Archi $archi -Ports $ports
+        $new -split "`n" | Should -Be @(
+            '# Dépôts'
+            'repos:'
+            '  - name: demo-stack'
+            '    kind: app'
+            '    visibility: private'
+            '    status: active       # phase 6'
+            '    theme: app'
+            '    archi: { frontend: react, backend: dotnet, postgres: true, auth: none }'
+            '    ports: { front: 5210, back: 5211, db: 5212 }'
+            ''
+            '  - name: autre'
+            '    kind: app'
+        )
+    }
+
+    It 'ajoute le thème d''un front ajouté, et garde les fins de ligne CRLF' {
+        $api = ($text -replace '    theme: app
+', '' -replace 'frontend: react, backend: none', 'frontend: none, backend: dotnet' -replace 'front: 5210', 'back: 5211') -replace "`n", "`r`n"
+        $new = Update-RepoEntryText -Text $api -Name 'demo-stack' -Theme 'tech' -Archi (Resolve-ProjectArchi -Frontend react -Backend dotnet) -Ports ([ordered]@{ front = 5210; back = 5211 })
+        $new | Should -BeLike "*status: active       # phase 6`r`n    theme: tech`r`n    archi: { frontend: react, backend: dotnet, postgres: false, auth: none }`r`n    ports: { front: 5210, back: 5211 }`r`n`r`n  - name: autre*"
+    }
+
+    It 'refuse une entrée absente, ou dont une clé tient sur plusieurs lignes' {
+        { Update-RepoEntryText -Text $text -Name 'inconnu' -Theme 'app' -Archi $archi -Ports $ports } | Should -Throw '*absent de repos.yaml*'
+        $multi = $text -replace '    ports: \{ front: 5210 \}', "    ports:`n      front: 5210"
+        { Update-RepoEntryText -Text $multi -Name 'demo-stack' -Theme 'app' -Archi $archi -Ports $ports } | Should -Throw '*une ligne par clé*'
     }
 }
 

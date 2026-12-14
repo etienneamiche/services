@@ -1,16 +1,16 @@
 #Requires -Version 7.4
 <#
 .SYNOPSIS
-    Met à jour le harness et les briques d'un projet à leur dernier tag (pour l'instant « React seul » et « .NET seul »).
+    Met à jour le harness et les briques d'un projet à leur dernier tag.
 
 .DESCRIPTION
     Dans le dossier du projet :
       1. contrôles, avant toute écriture : projet connu (repos.yaml, sinon dossier -Local), archi acceptée,
          briques de repos.yaml présentes sur le disque, arbre Git propre, outils présents ;
       2. copier update du harness à la racine (modules déduits de l'archi), puis de template-react dans frontend/
-         et de template-dotnet dans backend/, chacun au dernier tag. Copier ne garde pas les questions cachées
-         (has_backend, api, back_port, has_frontend, postgres, db_port) : elles sont repassées par --data depuis
-         archi, theme et ports de repos.yaml, ou, pour un projet -Local, depuis les briques et les ports du disque ;
+         et de template-dotnet dans backend/, chacun au dernier tag. Les réponses de liaison (has_backend, api,
+         back_port, has_frontend, postgres, db_port) sont repassées par --data depuis archi, theme et ports de
+         repos.yaml, ou, pour un projet -Local, depuis les briques et les ports du disque ;
       3. pnpm install dans frontend/, pour suivre le package.json mis à jour.
 
     Le harness passe en premier : son copier update refuse un dépôt dont un dossier a changé, alors que celui
@@ -22,13 +22,12 @@
     arrêté ; git restore --source=HEAD --staged --worktree . puis git clean -fd remettent le projet dans son
     état d'avant, conflits compris.
 
-    Limite de Copier : une question cachée (when: false) l'est aussi dans les deux rendus qu'il compare pour sa
-    fusion, l'ancienne et la nouvelle version, même passée par --data. Un fichier qui dépend d'une telle réponse
-    pourrait garder son ancien contenu, sans signal, ou recevoir la variante des valeurs par défaut. Le script
-    refuse donc tout le projet, avant toute écriture, dès qu'une brique a une réponse cachée non enregistrée dans
-    son fichier de réponses (« .NET + React », base) : les briques partagent ces réponses croisées. Seules
-    « React seul » et « .NET seul » se mettent à jour ainsi, jusqu'à ce que les templates enregistrent ces réponses.
-    Le harness, sans réponse cachée, reste à jour par son propre copier update.
+    Limite de Copier : l'ancien rendu de sa fusion ne lit que le fichier de réponses. Une brique créée avant
+    template-react ou template-dotnet v0.4.0 n'y a pas ses réponses de liaison (elles étaient cachées) : sa fusion
+    partirait de leurs valeurs par défaut, même passées par --data, et mettrait en conflit ou perdrait sans signal
+    les fichiers qui en dépendent. Le script refuse donc tout le projet, avant toute écriture, dès qu'une brique a
+    une réponse de liaison non enregistrée : les briques partagent ces réponses. Le README de chaque template dit
+    comment les insérer à la main avant la première mise à jour.
 
 .PARAMETER Name
     Nom du projet : son entrée de repos.yaml, ou son dossier services/<Name> pour un projet -Local.
@@ -120,10 +119,9 @@ $after = Get-ProjectBricks -Path $path
 $versions = foreach ($step in $plan) { "$($step.Brick) $($step.From) → $($after[$step.Brick]._commit)" }
 Write-Host "`nProjet $Name mis à jour : $($versions -join ', ')." -ForegroundColor Green
 
-# -z : un chemin par entrée, tel quel (ni guillemets ni octal), et chaque fichier d'un dossier non suivi.
-$changed = @((git -C $path status --porcelain=v1 -z --untracked-files=all) -split "`0" | Where-Object { $_ } | ForEach-Object { $_.Substring(3) })
-# Copier inscrit chaque conflit en ligne comme non fusionné dans l'index.
-$conflicts = @((git -C $path diff --name-only -z --diff-filter=U) -split "`0" | Where-Object { $_ })
+$changes = Get-ProjectChanges -Path $path
+$changed = $changes.Changed
+$conflicts = $changes.Conflicts
 if (-not $changed) {
     Write-Host 'Aucun fichier modifié : le projet était déjà à jour.'
     exit 0

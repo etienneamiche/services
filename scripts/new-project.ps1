@@ -1,7 +1,8 @@
 #Requires -Version 7.4
 <#
 .SYNOPSIS
-    Crée un projet : le socle de /start-project (cadrage §9, étape 5), sans étape d'infra.
+    Crée un projet : le socle de /start-project (cadrage §9, étape 5), sans étape d'infra. Avec -Add, ajoute une
+    brique à un projet existant.
 
 .DESCRIPTION
     Dans services/<Name>/ :
@@ -25,6 +26,18 @@
     En cas d'échec, le script dit à quelle étape il s'est arrêté et ce qui est déjà fait ;
     il ne supprime rien.
 
+    Avec -Add react|dotnet, dans le projet existant <Name> (entrée de repos.yaml, sinon dossier -Local) :
+      1. contrôles, avant toute écriture : brique absente, archi visée acceptée, arbre Git propre, harness et
+         briques présentes à leur dernier tag (sinon update-project.ps1 d'abord), réponses de liaison enregistrées,
+         port libre, outils présents. Ajouter la seule base à un back existant est refusé : Program.cs et
+         appsettings*.json, que l'app modifie, ne sont jamais réécrits par une mise à jour de template-dotnet ;
+      2. copier update du harness (nouveaux modules), puis de la brique présente (nouvelles réponses de liaison,
+         même version), puis copier copy de la nouvelle brique au dernier tag, à son port dans le bloc du projet ;
+      3. avec un front : pnpm install, et, avec un back aussi, régénération du client de l'API depuis
+         backend/openapi.json ;
+      4. entrée de repos.yaml mise à jour (archi, thème avec un front, ports), pour un projet qui y est.
+    Rien n'est commité, ni dans le projet ni dans services : le script liste les fichiers changés et les conflits.
+
 .PARAMETER Name
     Nom du projet et du dépôt : minuscules, chiffres et tirets.
 .PARAMETER Theme
@@ -37,6 +50,9 @@
     Ajoute la base Postgres au back .NET (archis « .NET + BDD » et « .NET + React + BDD ») : Docker est alors requis.
 .PARAMETER Local
     S'arrête avant GitHub et repos.yaml (essais). Le projet reste lançable par launch.ps1 <Name>.
+.PARAMETER Add
+    Ajoute une brique, react ou dotnet, au projet existant <Name> (avec dotnet, -Postgres ajoute aussi sa base).
+    Seuls -Theme (avec react) et -Postgres (avec dotnet) l'accompagnent.
 
 .EXAMPLE
     ./scripts/new-project.ps1 -Name carnet -Description "Carnet de recettes partagé" -Theme app
@@ -45,6 +61,8 @@
     ./scripts/new-project.ps1 -Name stock -Frontend none -Backend dotnet -Postgres -Description "Stock de l'atelier"
     ./scripts/new-project.ps1 -Name atelier -Backend dotnet -Postgres -Description "Suivi de l'atelier"
     ./scripts/new-project.ps1 -Name carnet -WhatIf
+    ./scripts/new-project.ps1 -Name carnet -Add dotnet -Postgres
+    ./scripts/new-project.ps1 -Name factures-api -Add react -Theme tech
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -55,7 +73,8 @@ param(
     [ValidateSet('none', 'dotnet', 'python')] [string] $Backend = 'none',
     [switch] $Postgres,
     [ValidateSet('none', 'forward-auth', 'oidc')] [string] $Auth = 'none',
-    [switch] $Local
+    [switch] $Local,
+    [ValidateSet('react', 'dotnet')] [string] $Add
 )
 
 $ErrorActionPreference = 'Stop'
@@ -78,6 +97,129 @@ $dotnetSource = "gh:$owner/template-dotnet"
 function Stop-NewProject([string] $Message) {
     Write-Host $Message -ForegroundColor Red
     exit 1
+}
+
+$done = [System.Collections.Generic.List[string]]::new()
+$current = ''
+
+function Invoke-Step([string] $Title, [scriptblock] $Action) {
+    if (-not $PSCmdlet.ShouldProcess($path, $Title)) { return }
+    $script:current = $Title
+    Write-Host "→ $Title" -ForegroundColor Cyan
+    $global:LASTEXITCODE = 0
+    & $Action
+    if ($LASTEXITCODE -ne 0) { throw "code de sortie $LASTEXITCODE" }
+    $done.Add($Title)
+}
+
+# --- -Add : une brique de plus dans un projet existant -------------------------------
+if ($Add) {
+    $extra = @('Description', 'Frontend', 'Backend', 'Auth', 'Local') | Where-Object { $PSBoundParameters.ContainsKey($_) }
+    if ($extra) { Stop-NewProject "-Add ne prend que -Name, -Theme (avec react) et -Postgres (avec dotnet) : retirer -$($extra -join ', -')." }
+    if ($Add -eq 'dotnet' -and $PSBoundParameters.ContainsKey('Theme')) { Stop-NewProject '-Theme va avec -Add react : le thème est celui du front.' }
+
+    try {
+        $state = Resolve-ProjectState -Name $Name -Config $config -Root $root
+        $target = Resolve-AddTarget -State $state -Add $Add -Postgres:$Postgres
+    }
+    catch { Stop-NewProject $_.Exception.Message }
+    $path = $state.Path
+    $addTheme = if ($Add -eq 'react') { $Theme } else { $state.Theme }
+    $archi = $target.Archi
+
+    $tools = @('git', 'copier') + @(if ($archi.Frontend -eq 'react') { 'pnpm' }) +
+        @(if ($Add -eq 'dotnet') { 'dotnet' }) + @(if ($Postgres) { 'docker' })
+    $missing = @($tools | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) })
+    if ($missing) { Stop-NewProject "Outils absents : $($missing -join ', '). Lancer scripts/setup-workstation.ps1." }
+
+    $dirty = git -C $path status --porcelain
+    if ($LASTEXITCODE -ne 0) { Stop-NewProject "$path n'est pas un dépôt Git." }
+    if ($dirty) { Stop-NewProject "$path a des changements non commités : les commiter ou les mettre de côté, puis relancer." }
+
+    $refusal = Get-UpdateRefusal -Plan @(Get-UpdatePlan -State $state)
+    if ($refusal) { Stop-NewProject $refusal }
+
+    # Les briques présentes doivent être au dernier tag : leur copier update ne fait alors que changer leurs réponses,
+    # sans mêler une mise à jour du template à l'ajout. La nouvelle brique arrive à son dernier tag.
+    $sources = @{ harness = $harnessSource; react = $reactSource; dotnet = $dotnetSource }
+    $behind = foreach ($brick in $state.Bricks.Keys) {
+        try { $latest = Get-LatestTag -Source $sources[$brick] }
+        catch { Stop-NewProject $_.Exception.Message }
+        $from = $state.Bricks[$brick]._commit
+        if ($latest -and $from -ne $latest) { "$brick $from → $latest" }
+    }
+    if ($behind) { Stop-NewProject "Briques en retard : $($behind -join ', '). Lancer d'abord ./scripts/update-project.ps1 -Name $Name, commiter, puis relancer -Add." }
+
+    $portErrors = @(Test-PortRegistry -Config $config -Root $root | Where-Object Level -eq 'FAIL')
+    if ($portErrors) { Stop-NewProject "Registre des ports en erreur : $($portErrors.Message -join ' ')" }
+    $others = @(Get-PortUsage -Config $config -Root $root | Where-Object { $_.Repo -ne $Name -and $_.Repo -ne (Split-Path $path -Leaf) })
+    foreach ($brick in $target.Ports.Keys) {
+        if ($state.Ports.Contains($brick)) { continue }
+        $taken = $others | Where-Object Port -eq $target.Ports[$brick] | Select-Object -First 1
+        if ($taken) { Stop-NewProject "Le port $($target.Ports[$brick]) ($brick) est déjà pris par $($taken.Repo) ($($taken.Brick))." }
+    }
+
+    $plan = @(Get-AddPlan -State $state -Target $target -Add $Add -Theme $addTheme)
+    Write-Host "Projet $($state.Name) ($path) : « $($state.Archi.Name) » → « $($archi.Name) »." -ForegroundColor Cyan
+    Write-Host "Ports : $(($target.Ports.Keys | ForEach-Object { "$_ $($target.Ports[$_])" }) -join ', ')." -ForegroundColor Cyan
+
+    $titles = @{ harness = 'harness'; react = 'template-react (frontend/)'; dotnet = 'template-dotnet (backend/)' }
+    $copySources = @{ react = $reactSource; dotnet = $dotnetSource }
+    try {
+        foreach ($step in $plan) {
+            $dir = if ($step.Dir) { Join-Path $path $step.Dir } else { $path }
+            $data = $step.Data | ForEach-Object { '--data'; $_ }
+            if ($step.Action -eq 'copy') {
+                Invoke-Step "$($titles[$step.Brick]), ajouté au dernier tag" {
+                    copier copy --quiet --trust --defaults @data $copySources[$step.Brick] $dir
+                }
+            }
+            else {
+                Invoke-Step "$($titles[$step.Brick]), réponses de l'archi « $($archi.Name) »" {
+                    Push-Location $dir
+                    try { copier update --quiet --trust --defaults --conflict inline --answers-file $step.Answers @data }
+                    finally { Pop-Location }
+                }
+            }
+        }
+        if ($archi.Frontend -eq 'react') {
+            Invoke-Step 'pnpm install (frontend/)' { pnpm --dir (Join-Path $path 'frontend') install }
+            if ($archi.Backend -eq 'dotnet') {
+                Invoke-Step 'client de l''API régénéré depuis backend/openapi.json' { pnpm --dir (Join-Path $path 'frontend') run api:generate }
+            }
+        }
+        if ($state.Source -eq 'repos.yaml') {
+            Invoke-Step 'entrée dans repos.yaml' {
+                $file = Join-Path $root 'repos.yaml'
+                $text = Update-RepoEntryText -Text (Get-Content $file -Raw) -Name $Name -Theme $addTheme -Archi $archi -Ports $target.Ports
+                Set-Content -LiteralPath $file -Value $text -NoNewline -Encoding utf8NoBOM
+            }
+        }
+    }
+    catch {
+        Write-Host "`nArrêt à l'étape « $current » : $($_.Exception.Message)" -ForegroundColor Red
+        if ($done.Count) { Write-Host "Déjà fait : $($done -join ' ; ')." -ForegroundColor Yellow }
+        Write-Host "Rien n'est commité : git -C $path restore --source=HEAD --staged --worktree . puis git -C $path clean -fd remettent le projet dans son état d'avant, conflits et nouvelle brique compris." -ForegroundColor Yellow
+        exit 1
+    }
+
+    if ($WhatIfPreference) { exit 0 }
+
+    $changes = Get-ProjectChanges -Path $path
+    Write-Host "`nBrique $Add ajoutée à $($state.Name) : archi « $($archi.Name) »." -ForegroundColor Green
+    Write-Host "$($changes.Changed.Count) fichier(s) modifié(s) ou ajouté(s), non commité(s)."
+    if ($changes.Conflicts) {
+        Write-Host "Conflits à résoudre ($($changes.Conflicts.Count)) :" -ForegroundColor Yellow
+        $changes.Conflicts | ForEach-Object { Write-Host "  $_" -ForegroundColor Yellow }
+    }
+    if ($state.Source -eq 'repos.yaml') { Write-Host 'repos.yaml a changé : à commiter dans services.' }
+    Write-Host 'Reste à faire : relire le diff, lancer les tests du projet, puis commiter sur une branche et ouvrir sa PR.'
+    $urls = @(
+        if ($target.Ports.Contains('front')) { "front sur http://localhost:$($target.Ports.front)" }
+        if ($target.Ports.Contains('back')) { "API sur http://localhost:$($target.Ports.back), Scalar sur /scalar/" }
+    ) -join ', '
+    Write-Host "Lancer : ./scripts/launch.ps1 $Name ($urls)"
+    exit 0
 }
 
 # --- 1. Contrôles : rien n'est écrit avant qu'ils passent -----------------------------
@@ -126,19 +268,6 @@ $steps = [ordered]@{
 if ($Local) { foreach ($k in 'Repo', 'Push', 'Entry', 'Setup') { $steps.Remove($k) } }
 if ($archi.Frontend -ne 'react') { foreach ($k in 'React', 'Install') { $steps.Remove($k) } }
 if ($archi.Backend -ne 'dotnet') { $steps.Remove('Dotnet') }
-$done = [System.Collections.Generic.List[string]]::new()
-$current = ''
-
-function Invoke-Step([string] $Title, [scriptblock] $Action) {
-    if (-not $PSCmdlet.ShouldProcess($path, $Title)) { return }
-    $script:current = $Title
-    Write-Host "→ $Title" -ForegroundColor Cyan
-    $global:LASTEXITCODE = 0
-    & $Action
-    if ($LASTEXITCODE -ne 0) { throw "code de sortie $LASTEXITCODE" }
-    $done.Add($Title)
-}
-
 $modules = ConvertTo-Json -Compress -InputObject @($archi.Modules)
 $block = Get-NextPortBlock -Config $config -Root $root
 $ports = Get-ProjectPorts -Block $block -Archi $archi
