@@ -475,10 +475,16 @@ Describe 'Update-RepoEntryText' {
     }
 
     It 'ajoute le thème d''un front ajouté, et garde les fins de ligne CRLF' {
-        $api = ($text -replace '    theme: app
-', '' -replace 'frontend: react, backend: none', 'frontend: none, backend: dotnet' -replace 'front: 5210', 'back: 5211') -replace "`n", "`r`n"
+        $api = ($text -replace "    theme: app`n", '' -replace 'frontend: react, backend: none', 'frontend: none, backend: dotnet' -replace 'front: 5210', 'back: 5211') -replace "`n", "`r`n"
         $new = Update-RepoEntryText -Text $api -Name 'demo-stack' -Theme 'tech' -Archi (Resolve-ProjectArchi -Frontend react -Backend dotnet) -Ports ([ordered]@{ front = 5210; back = 5211 })
+        $api | Should -Not -BeLike '*theme:*'
         $new | Should -BeLike "*status: active       # phase 6`r`n    theme: tech`r`n    archi: { frontend: react, backend: dotnet, postgres: false, auth: none }`r`n    ports: { front: 5210, back: 5211 }`r`n`r`n  - name: autre*"
+    }
+
+    It 'garde les commentaires de fin de ligne et la place des clés remplacées' {
+        $commented = $text -replace '(    archi: \{[^}]*\})', '$1  # front seul' -replace '(    ports: \{ front: 5210 \})', "`$1`n    path: ailleurs"
+        $new = Update-RepoEntryText -Text $commented -Name 'demo-stack' -Theme 'app' -Archi $archi -Ports $ports
+        $new | Should -BeLike "*    theme: app`n    archi: { frontend: react, backend: dotnet, postgres: true, auth: none }  # front seul`n    ports: { front: 5210, back: 5211, db: 5212 }`n    path: ailleurs`n*"
     }
 
     It 'refuse une entrée absente, ou dont une clé tient sur plusieurs lignes' {

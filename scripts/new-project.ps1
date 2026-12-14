@@ -159,47 +159,60 @@ if ($Add) {
         if ($taken) { Stop-NewProject "Le port $($target.Ports[$brick]) ($brick) est déjà pris par $($taken.Repo) ($($taken.Brick))." }
     }
 
+    # Le nouveau texte de repos.yaml se calcule ici, pour qu'une entrée illisible arrête avant toute écriture.
+    $reposFile = Join-Path $root 'repos.yaml'
+    if ($state.Source -eq 'repos.yaml') {
+        try { $reposText = Update-RepoEntryText -Text (Get-Content $reposFile -Raw) -Name $Name -Theme $addTheme -Archi $archi -Ports $target.Ports }
+        catch { Stop-NewProject $_.Exception.Message }
+    }
+
     $plan = @(Get-AddPlan -State $state -Target $target -Add $Add -Theme $addTheme)
     Write-Host "Projet $($state.Name) ($path) : « $($state.Archi.Name) » → « $($archi.Name) »." -ForegroundColor Cyan
     Write-Host "Ports : $(($target.Ports.Keys | ForEach-Object { "$_ $($target.Ports[$_])" }) -join ', ')." -ForegroundColor Cyan
 
     $titles = @{ harness = 'harness'; react = 'template-react (frontend/)'; dotnet = 'template-dotnet (backend/)' }
     $copySources = @{ react = $reactSource; dotnet = $dotnetSource }
-    try {
+    $addSteps = @(
         foreach ($step in $plan) {
-            $dir = if ($step.Dir) { Join-Path $path $step.Dir } else { $path }
-            $data = $step.Data | ForEach-Object { '--data'; $_ }
-            if ($step.Action -eq 'copy') {
-                Invoke-Step "$($titles[$step.Brick]), ajouté au dernier tag" {
-                    copier copy --quiet --trust --defaults @data $copySources[$step.Brick] $dir
-                }
-            }
-            else {
-                Invoke-Step "$($titles[$step.Brick]), réponses de l'archi « $($archi.Name) »" {
-                    Push-Location $dir
-                    try { copier update --quiet --trust --defaults --conflict inline --answers-file $step.Answers @data }
-                    finally { Pop-Location }
-                }
-            }
+            $title = if ($step.Action -eq 'copy') { "$($titles[$step.Brick]), ajouté au dernier tag" } else { "$($titles[$step.Brick]), réponses de l'archi « $($archi.Name) »" }
+            [pscustomobject]@{ Title = $title; Kind = $step.Action; Step = $step }
         }
         if ($archi.Frontend -eq 'react') {
-            Invoke-Step 'pnpm install (frontend/)' { pnpm --dir (Join-Path $path 'frontend') install }
-            if ($archi.Backend -eq 'dotnet') {
-                Invoke-Step 'client de l''API régénéré depuis backend/openapi.json' { pnpm --dir (Join-Path $path 'frontend') run api:generate }
-            }
+            [pscustomobject]@{ Title = 'pnpm install (frontend/)'; Kind = 'install' }
+            if ($archi.Backend -eq 'dotnet') { [pscustomobject]@{ Title = 'client de l''API régénéré depuis backend/openapi.json'; Kind = 'client' } }
         }
-        if ($state.Source -eq 'repos.yaml') {
-            Invoke-Step 'entrée dans repos.yaml' {
-                $file = Join-Path $root 'repos.yaml'
-                $text = Update-RepoEntryText -Text (Get-Content $file -Raw) -Name $Name -Theme $addTheme -Archi $archi -Ports $target.Ports
-                Set-Content -LiteralPath $file -Value $text -NoNewline -Encoding utf8NoBOM
+        if ($state.Source -eq 'repos.yaml') { [pscustomobject]@{ Title = 'entrée dans repos.yaml'; Kind = 'entry' } }
+    )
+    try {
+        foreach ($addStep in $addSteps) {
+            $step = $addStep.Step
+            Invoke-Step $addStep.Title {
+                $dir = if ($step -and $step.Dir) { Join-Path $path $step.Dir } else { $path }
+                $data = $step.Data | ForEach-Object { '--data'; $_ }
+                switch ($addStep.Kind) {
+                    'copy' { copier copy --quiet --trust --defaults @data $copySources[$step.Brick] $dir }
+                    'update' {
+                        Push-Location $dir
+                        try { copier update --quiet --trust --defaults --conflict inline --answers-file $step.Answers @data }
+                        finally { Pop-Location }
+                    }
+                    'install' { pnpm --dir (Join-Path $path 'frontend') install }
+                    'client' { pnpm --dir (Join-Path $path 'frontend') run api:generate }
+                    'entry' { Set-Content -LiteralPath $reposFile -Value $reposText -NoNewline -Encoding utf8NoBOM }
+                }
             }
         }
     }
     catch {
         Write-Host "`nArrêt à l'étape « $current » : $($_.Exception.Message)" -ForegroundColor Red
         if ($done.Count) { Write-Host "Déjà fait : $($done -join ' ; ')." -ForegroundColor Yellow }
-        Write-Host "Rien n'est commité : git -C $path restore --source=HEAD --staged --worktree . puis git -C $path clean -fd remettent le projet dans son état d'avant, conflits et nouvelle brique compris." -ForegroundColor Yellow
+        $left = @($addSteps.Title | Where-Object { $_ -notin $done })
+        Write-Host "Reste à faire : $($left -join ' ; ')." -ForegroundColor Yellow
+        $conflicts = (Get-ProjectChanges -Path $path).Conflicts
+        if ($conflicts) {
+            Write-Host "Conflits déjà inscrits ($($conflicts.Count)) : $($conflicts -join ', ')." -ForegroundColor Yellow
+        }
+        Write-Host "Rien n'est commité. Pour finir à la main : résoudre les conflits, puis faire les étapes restantes. Pour revenir en arrière : git -C $path restore --source=HEAD --staged --worktree . puis git -C $path clean -fd, conflits et nouvelle brique compris." -ForegroundColor Yellow
         exit 1
     }
 

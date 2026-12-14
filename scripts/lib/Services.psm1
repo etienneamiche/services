@@ -336,8 +336,8 @@ function Get-AddPlan {
 
 function Update-RepoEntryText {
     # Texte de repos.yaml où l'entrée de l'app reçoit son archi, ses ports et, avec un front, son thème, au format de
-    # Format-RepoEntry. Le reste du fichier, commentaires compris, ne change pas. Lève une erreur si l'entrée manque ou
-    # n'est pas sur une ligne par clé.
+    # Format-RepoEntry, à la place de ses anciennes clés et avec leurs commentaires de fin de ligne. Le reste du fichier
+    # ne change pas. Lève une erreur si l'entrée manque ou n'est pas sur une ligne par clé.
     param(
         [Parameter(Mandatory)] [string] $Text,
         [Parameter(Mandatory)] [string] $Name,
@@ -354,10 +354,26 @@ function Update-RepoEntryText {
     while ($end -lt $lines.Count -and $lines[$end] -match '^ {4,}\S') { $end++ }
     $body = @($lines.GetRange($start + 1, $end - $start - 1))
     if (@($body | Where-Object { $_ -match '^ {5,}\S' })) { throw "L'entrée « $Name » de repos.yaml n'a pas une ligne par clé : la modifier à la main." }
-    $kept = @($body | Where-Object { $_ -notmatch '^    (theme|archi|ports):' })
-    $new = @((Format-RepoEntry -Name $Name -Theme $Theme -Archi $Archi -Ports $Ports) -split "`n" | Where-Object { $_ -match '^    (theme|archi|ports):' })
+    $comments = @{}
+    foreach ($line in $body) {
+        if ($line -match '^    (theme|archi|ports):.*?(\s+#.*)$') { $comments[$Matches[1]] = $Matches[2] }
+    }
+    $new = @((Format-RepoEntry -Name $Name -Theme $Theme -Archi $Archi -Ports $Ports) -split "`n" |
+            Where-Object { $_ -match '^    (theme|archi|ports):' } |
+            ForEach-Object { $key = ($_ -split ':')[0].Trim(); "$_$($comments[$key])" })
+    # Les nouvelles clés prennent la place de la première des anciennes, sinon la fin de l'entrée.
+    $result = [System.Collections.Generic.List[string]]::new()
+    $placed = $false
+    foreach ($line in $body) {
+        if ($line -match '^    (theme|archi|ports):') {
+            if (-not $placed) { $result.AddRange([string[]] $new); $placed = $true }
+            continue
+        }
+        $result.Add($line)
+    }
+    if (-not $placed) { $result.AddRange([string[]] $new) }
     $lines.RemoveRange($start + 1, $end - $start - 1)
-    $lines.InsertRange($start + 1, [string[]] ($kept + $new))
+    $lines.InsertRange($start + 1, [string[]] $result)
     $lines -join $eol
 }
 
@@ -430,7 +446,8 @@ function Get-DeclaredBackPort {
 
 function Get-DeclaredDbPort {
     # Port de la base locale que le dossier d'une app publie (backend/compose.yaml de template-dotnet, vers le 5432
-    # du conteneur), ou $null s'il n'a pas de base connue. Copier ne garde pas db_port dans ses réponses.
+    # du conteneur), ou $null s'il n'a pas de base connue. Le fichier de réponses n'a db_port que depuis template-dotnet
+    # v0.4.0 : compose.yaml reste la source, pour tous les projets.
     # Seule l'écriture courte du template est lue (- "127.0.0.1:NNNN:5432", guillemets simples ou doubles, IP facultative) :
     # la syntaxe longue de Compose ou un suffixe /tcp ne sont pas reconnus.
     param([Parameter(Mandatory)] [string] $Path)
