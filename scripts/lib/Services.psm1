@@ -115,9 +115,10 @@ function Resolve-ProjectArchi {
 }
 
 function Get-BrickData {
-    # Réponses Copier de chaque brique de l'archi (`--data clé=valeur`), réponses croisées comprises : un front
+    # Réponses Copier de chaque brique de l'archi (`--data clé=valeur`), réponses de liaison comprises : un front
     # relié au back reçoit has_backend, api: openapi et le port du back ; le back reçoit has_frontend, et sa base.
-    # Ces questions sont cachées : Copier ne les garde pas, une mise à jour doit les repasser (archi et ports de repos.yaml).
+    # Depuis template-react et template-dotnet v0.4.0, Copier les enregistre ; elles restent passées à chaque mise à jour,
+    # depuis l'archi et les ports de repos.yaml, pour que le projet suive son entrée.
     param(
         [Parameter(Mandatory)] [string] $Name,
         [string] $Theme = 'app',
@@ -227,8 +228,8 @@ function Resolve-ProjectState {
 
 function Get-UpdatePlan {
     # Les copier update d'un projet, dans l'ordre : dossier, fichier de réponses et --data de chaque brique.
-    # Les réponses cachées (when: false) ne sont pas gardées par Copier : elles sont toutes repassées, comme à la création.
-    # Unrecorded : les réponses passées qui ne sont pas enregistrées dans le fichier de réponses, donc cachées.
+    # Les réponses sont toutes repassées, comme à la création.
+    # Unrecorded : les réponses passées qui ne sont pas enregistrées dans le fichier de réponses (brique créée avant v0.4.0).
     param([Parameter(Mandatory)] $State)
     $data = Get-BrickData -Name $State.Name -Theme $State.Theme -Archi $State.Archi -Ports $State.Ports
     $data.Insert(0, 'harness', @("modules=$(ConvertTo-Json -Compress -InputObject @($State.Archi.Modules))"))
@@ -241,7 +242,7 @@ function Get-UpdatePlan {
             Answers = Split-Path $relative -Leaf
             From       = $State.Bricks[$brick]._commit
             Data       = @($data[$brick])
-            # modules est une liste, que Read-CopierAnswers ignore : le harness n'a pas de réponse cachée.
+            # modules est une liste, que Read-CopierAnswers ignore : le harness n'a pas de réponse de liaison.
             Unrecorded = @(if ($brick -ne 'harness') {
                     $data[$brick] | ForEach-Object { ($_ -split '=', 2)[0] } | Where-Object { -not $State.Bricks[$brick].Contains($_) }
                 })
@@ -250,14 +251,139 @@ function Get-UpdatePlan {
 }
 
 function Get-UpdateRefusal {
-    # Raison de refuser la mise à jour, ou $null. Copier rend sa fusion (ancienne et nouvelle version) sans les réponses
-    # cachées, même passées par --data : un fichier qui en dépend pourrait garder son ancien contenu sans signal, ou recevoir
-    # la variante des valeurs par défaut. Une brique dont une réponse passée n'est pas enregistrée n'est donc pas mise à jour.
+    # Raison de refuser la mise à jour, ou $null. L'ancien rendu de la fusion de Copier ne lit que le fichier de réponses :
+    # une réponse de liaison qui n'y est pas (brique créée avant template-react ou template-dotnet v0.4.0, où elle était
+    # cachée) y prend sa valeur par défaut, même passée par --data, et la fusion met en conflit ou perd sans signal les
+    # fichiers qui en dépendent. Une brique dont une réponse passée n'est pas enregistrée n'est donc pas mise à jour.
     param([Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Plan)
     $hidden = @($Plan | Where-Object { $_.Unrecorded })
     if (-not $hidden) { return $null }
     $list = ($hidden | ForEach-Object { "$($_.Brick) ($($_.Unrecorded -join ', '))" }) -join ', '
-    "Réponses cachées non enregistrées : $list. Copier les ignore dans sa fusion, qui pourrait perdre sans signal des changements du template. Le projet entier est refusé : seules « React seul » et « .NET seul » se mettent à jour ainsi, jusqu'à ce que les templates enregistrent ces réponses. Le harness reste à jour par son propre copier update ; une brique, en la comparant à la main avec un rendu neuf."
+    "Réponses de liaison non enregistrées : $list. Ces briques ont été créées avant template-react ou template-dotnet v0.4.0, et la fusion de Copier partirait de leurs valeurs par défaut. Le projet entier est refusé. Les insérer à la main dans le fichier de réponses de la brique (README du template, mise à jour d'un projet créé avant v0.4.0), commiter, puis relancer."
+}
+
+function Get-LatestTag {
+    # Dernier tag vX.Y.Z d'une source Copier (gh:<owner>/<dépôt>, URL ou chemin d'un dépôt Git), lu par git ls-remote.
+    # $null si la source n'a aucun tag de cette forme ; lève une erreur si elle est illisible.
+    param([Parameter(Mandatory)] [string] $Source)
+    $url = if ($Source -match '^gh:(.+)$') { "https://github.com/$($Matches[1]).git" } else { $Source }
+    $refs = git ls-remote --tags --refs $url 2>$null
+    if ($LASTEXITCODE -ne 0) { throw "Impossible de lire les tags de $url." }
+    $tags = @($refs | ForEach-Object {
+            if ($_ -match 'refs/tags/(v(\d+)\.(\d+)\.(\d+))$') {
+                [pscustomobject]@{ Tag = $Matches[1]; Version = [version] "$($Matches[2]).$($Matches[3]).$($Matches[4])" }
+            }
+        })
+    if (-not $tags) { return $null }
+    ($tags | Sort-Object Version -Descending | Select-Object -First 1).Tag
+}
+
+# --- Ajout d'une brique à un projet existant (new-project.ps1 -Add) ----------------------
+
+function Resolve-AddTarget {
+    # Archi et ports d'un projet après l'ajout d'une brique, dans le bloc de ports qu'il a déjà. Lève une erreur qui dit
+    # pourquoi l'ajout est refusé : brique déjà là, base seule ajoutée à un back existant, archi non disponible.
+    param(
+        [Parameter(Mandatory)] $State,
+        [Parameter(Mandatory)] [ValidateSet('react', 'dotnet')] [string] $Add,
+        [switch] $Postgres
+    )
+    $a = $State.Archi
+    if ($Add -eq 'react') {
+        if ($a.Frontend -ne 'none') { throw "« $($State.Name) » a déjà un front (archi « $($a.Name) »)." }
+        if ($Postgres) { throw '-Postgres va avec -Add dotnet : la base appartient au back.' }
+        $archi = Resolve-ProjectArchi -Frontend 'react' -Backend $a.Backend -Postgres $a.Postgres -Auth $a.Auth
+    }
+    else {
+        if ($a.Backend -ne 'none') {
+            if ($Postgres -and -not $a.Postgres) {
+                throw "« $($State.Name) » a déjà un back : ajouter sa seule base n'est pas possible. Program.cs et appsettings*.json, que l'app modifie, ne sont jamais réécrits par une mise à jour de template-dotnet : la base n'y serait pas branchée. La brancher à la main, en suivant un projet « .NET + BDD » neuf."
+            }
+            throw "« $($State.Name) » a déjà un back (archi « $($a.Name) »)."
+        }
+        if ($Postgres -and $State.Name.Length -gt 58) { throw "Avec une base, le nom du projet fait 58 caractères au plus ($($State.Name.Length) ici)." }
+        $archi = Resolve-ProjectArchi -Frontend $a.Frontend -Backend 'dotnet' -Postgres $Postgres.IsPresent -Auth $a.Auth
+    }
+    $first = @($State.Ports.Keys)[0]
+    $block = $State.Ports[$first] - $script:PortOffsets[$first]
+    [pscustomobject]@{ Archi = $archi; Ports = (Get-ProjectPorts -Block $block -Archi $archi) }
+}
+
+function Get-AddPlan {
+    # Les étapes Copier d'un ajout, dans l'ordre : copier update du harness (nouveaux modules), puis de la brique présente
+    # (nouvelles réponses de liaison), puis copier copy de la nouvelle brique. Le harness passe en premier : son copier
+    # update refuse un dépôt dont un dossier a changé, alors que celui d'une brique ne regarde que son propre dossier.
+    param(
+        [Parameter(Mandatory)] $State,
+        [Parameter(Mandatory)] $Target,
+        [Parameter(Mandatory)] [ValidateSet('react', 'dotnet')] [string] $Add,
+        [string] $Theme = $State.Theme
+    )
+    $data = Get-BrickData -Name $State.Name -Theme $Theme -Archi $Target.Archi -Ports $Target.Ports
+    $data.Insert(0, 'harness', @("modules=$(ConvertTo-Json -Compress -InputObject @($Target.Archi.Modules))"))
+    foreach ($brick in $script:BrickAnswers.Keys) {
+        if (-not $data.Contains($brick)) { continue }
+        $relative = $script:BrickAnswers[$brick]
+        [pscustomobject]@{
+            Brick   = $brick
+            Action  = if ($brick -eq $Add) { 'copy' } else { 'update' }
+            Dir     = Split-Path $relative -Parent
+            Answers = Split-Path $relative -Leaf
+            Data    = @($data[$brick])
+        }
+    }
+}
+
+function Update-RepoEntryText {
+    # Texte de repos.yaml où l'entrée de l'app reçoit son archi, ses ports et, avec un front, son thème, au format de
+    # Format-RepoEntry, à la place de ses anciennes clés et avec leurs commentaires de fin de ligne. Le reste du fichier
+    # ne change pas. Lève une erreur si l'entrée manque ou n'est pas sur une ligne par clé.
+    param(
+        [Parameter(Mandatory)] [string] $Text,
+        [Parameter(Mandatory)] [string] $Name,
+        [string] $Theme,
+        [Parameter(Mandatory)] $Archi,
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $Ports
+    )
+    $eol = if ($Text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $lines = [System.Collections.Generic.List[string]]::new([string[]] ($Text -split '\r?\n'))
+    $pattern = "^  - name: $([regex]::Escape($Name))\s*(#.*)?$"
+    $start = $lines.FindIndex([Predicate[string]] { param($l) $l -match $pattern })
+    if ($start -lt 0) { throw "« $Name » absent de repos.yaml." }
+    $end = $start + 1
+    while ($end -lt $lines.Count -and $lines[$end] -match '^ {4,}\S') { $end++ }
+    $body = @($lines.GetRange($start + 1, $end - $start - 1))
+    if (@($body | Where-Object { $_ -match '^ {5,}\S' })) { throw "L'entrée « $Name » de repos.yaml n'a pas une ligne par clé : la modifier à la main." }
+    $comments = @{}
+    foreach ($line in $body) {
+        if ($line -match '^    (theme|archi|ports):.*?(\s+#.*)$') { $comments[$Matches[1]] = $Matches[2] }
+    }
+    $new = @((Format-RepoEntry -Name $Name -Theme $Theme -Archi $Archi -Ports $Ports) -split "`n" |
+            Where-Object { $_ -match '^    (theme|archi|ports):' } |
+            ForEach-Object { $key = ($_ -split ':')[0].Trim(); "$_$($comments[$key])" })
+    # Les nouvelles clés prennent la place de la première des anciennes, sinon la fin de l'entrée.
+    $result = [System.Collections.Generic.List[string]]::new()
+    $placed = $false
+    foreach ($line in $body) {
+        if ($line -match '^    (theme|archi|ports):') {
+            if (-not $placed) { $result.AddRange([string[]] $new); $placed = $true }
+            continue
+        }
+        $result.Add($line)
+    }
+    if (-not $placed) { $result.AddRange([string[]] $new) }
+    $lines.RemoveRange($start + 1, $end - $start - 1)
+    $lines.InsertRange($start + 1, [string[]] $result)
+    $lines -join $eol
+}
+
+function Get-ProjectChanges {
+    # Fichiers changés d'un projet (suivis ou non, un par fichier) et fichiers en conflit, que Copier inscrit comme non
+    # fusionnés dans l'index. -z : un chemin par entrée, tel quel (ni guillemets ni octal).
+    param([Parameter(Mandatory)] [string] $Path)
+    $changed = @((git -C $Path status --porcelain=v1 -z --untracked-files=all) -split "`0" | Where-Object { $_ } | ForEach-Object { $_.Substring(3) })
+    $conflicts = @((git -C $Path diff --name-only -z --diff-filter=U) -split "`0" | Where-Object { $_ })
+    [pscustomobject]@{ Changed = $changed; Conflicts = $conflicts }
 }
 
 function Format-RepoEntry {
@@ -320,7 +446,8 @@ function Get-DeclaredBackPort {
 
 function Get-DeclaredDbPort {
     # Port de la base locale que le dossier d'une app publie (backend/compose.yaml de template-dotnet, vers le 5432
-    # du conteneur), ou $null s'il n'a pas de base connue. Copier ne garde pas db_port dans ses réponses.
+    # du conteneur), ou $null s'il n'a pas de base connue. Le fichier de réponses n'a db_port que depuis template-dotnet
+    # v0.4.0 : compose.yaml reste la source, pour tous les projets.
     # Seule l'écriture courte du template est lue (- "127.0.0.1:NNNN:5432", guillemets simples ou doubles, IP facultative) :
     # la syntaxe longue de Compose ou un suffixe /tcp ne sont pas reconnus.
     param([Parameter(Mandatory)] [string] $Path)
@@ -683,6 +810,6 @@ function Set-DevSecret {
 }
 
 Export-ModuleMember -Function Get-ServicesRoot, Read-ReposConfig, Update-SessionPath, Get-ToolVersion, Get-UpgradeHint,
-    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
+    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Get-LatestTag, Resolve-AddTarget, Get-AddPlan, Update-RepoEntryText, Get-ProjectChanges, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
     New-DevSecretValue, Get-DevSecretKeys, Get-DevSecretEntries, Read-DevSecretValue, Assert-DevSecretTarget, Set-DevSecret,
     Get-DeclaredFrontPort, Get-DeclaredBackPort, Get-DeclaredDbPort, Get-PortUsage, Get-NextPortBlock, Get-ProjectPorts, Test-PortRegistry
