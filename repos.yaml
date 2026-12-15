@@ -73,5 +73,5 @@ repos:
     visibility: private
     status: active
     theme: app
-    archi: { frontend: react, backend: none, postgres: false, auth: none }
-    ports: { front: 5210 }
+    archi: { frontend: react, backend: dotnet, postgres: true, auth: none }
+    ports: { front: 5210, back: 5211, db: 5212 }
