@@ -404,13 +404,17 @@ function Resolve-ManifestConflict {
     # dans le projet, le plugin est déjà installé et le fichier reste tel quel. Les empreintes diffèrent, et un
     # changement voisin du nouveau rendu donne un conflit sans objet. Il se résout en le régénérant depuis les fichiers
     # du projet, ce qui n'est sûr que si ces fichiers étaient intacts avant la mise à jour (Get-HarnessDrift, contrôlé
-    # par les scripts) et si aucun autre fichier n'est en conflit : sinon un fichier modifié ou ses marqueurs de
-    # conflit seraient signés. Le manifeste reste non indexé, comme les autres changements de Copier.
+    # par les scripts) et si aucun autre fichier couvert par le manifeste n'est en conflit : sinon ses marqueurs de
+    # conflit seraient signés. Un conflit hors du manifeste (scripts/, .github/…) n'empêche rien. Le manifeste reste
+    # non indexé, comme les autres changements de Copier.
     # Rend $true si le conflit a été résolu.
     param([Parameter(Mandatory)] [string] $Path)
     $manifest = '.harness/manifest.json'
     $conflicts = (Get-ProjectChanges -Path $Path).Conflicts
-    if ($conflicts -notcontains $manifest -or @($conflicts).Count -gt 1) { return $false }
+    if ($conflicts -notcontains $manifest) { return $false }
+    # Chemins couverts par le manifeste : ceux que lit write-manifest.ps1.
+    $covered = @($conflicts | Where-Object { $_ -ne $manifest -and $_ -match '^(CLAUDE\.md|\.claude/settings\.json|\.harness/|\.claude/(agents|skills)/)' })
+    if ($covered) { return $false }
     $global:LASTEXITCODE = 0
     & pwsh -NoProfile -NonInteractive -File (Join-Path $Path '.harness' 'tools' 'write-manifest.ps1')
     if ($LASTEXITCODE -ne 0) { throw "Régénération du manifeste du harness : code de sortie $LASTEXITCODE" }

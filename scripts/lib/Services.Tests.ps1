@@ -460,7 +460,15 @@ Describe 'Mise à jour d''un projet' {
             { Assert-NoConflict -Path $repo } | Should -Throw '*conflits à résoudre avant ce copier update (1) : a.txt*'
         }
 
-        It 'laisse le manifeste en conflit quand un autre fichier l''est aussi, pour ne pas signer ses marqueurs' {
+        It 'régénère le manifeste malgré un conflit hors du manifeste' {
+            New-Item -ItemType Directory -Force (Join-Path $TestDrive 'hors-manifeste' 'scripts') | Out-Null
+            $repo = New-ConflictRepo 'hors-manifeste' @('.harness/manifest.json', 'scripts/launch.ps1')
+            Resolve-ManifestConflict -Path $repo | Should -BeTrue
+            (Get-ProjectChanges -Path $repo).Conflicts | Should -Be @('scripts/launch.ps1')
+            Get-Content -Raw (Join-Path $repo '.harness' 'manifest.json') | Should -Be 'regenere'
+        }
+
+        It 'laisse le manifeste en conflit quand un fichier qu''il couvre l''est aussi, pour ne pas signer ses marqueurs' {
             $repo = New-ConflictRepo 'deux-conflits' @('.harness/manifest.json', 'CLAUDE.md')
             Resolve-ManifestConflict -Path $repo | Should -BeFalse
             (Get-ProjectChanges -Path $repo).Conflicts | Should -Be @('.harness/manifest.json', 'CLAUDE.md')
@@ -500,6 +508,14 @@ $manifest | ConvertTo-Json | Set-Content (Join-Path $root '.harness' 'manifest.j
         BeforeAll {
             $repo = Join-Path $TestDrive 'copier'
             git init --quiet $repo | Out-Null
+            # Mock exige que la commande existe : une fonction factice tient lieu de Copier sur un poste qui ne l'a pas.
+            $global:ServicesTestsFakeCopier = -not (Get-Command copier -ErrorAction SilentlyContinue)
+            if ($global:ServicesTestsFakeCopier) { function global:copier { } }
+        }
+
+        AfterAll {
+            if ($global:ServicesTestsFakeCopier) { Remove-Item -Path Function:\copier }
+            Remove-Variable -Scope Global ServicesTestsFakeCopier -ErrorAction SilentlyContinue
         }
 
         It 'lève l''échec de Copier sans passer à la résolution du manifeste' {
