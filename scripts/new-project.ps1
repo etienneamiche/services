@@ -38,7 +38,7 @@
       4. entrée de repos.yaml mise à jour (archi, thème avec un front, ports), pour un projet qui y est.
     Rien n'est commité, ni dans le projet ni dans services : le script liste les fichiers changés et les conflits.
     Comme update-project.ps1, il refuse un fichier du harness modifié à la main ou absent, s'arrête sur un conflit
-    ouvert avant un copier update, et régénère le manifeste du harness s'il est seul en conflit.
+    ouvert avant un copier update, et régénère le manifeste du harness s'il n'est en conflit avec aucun autre fichier du harness.
 
 .PARAMETER Name
     Nom du projet et du dépôt : minuscules, chiffres et tirets.

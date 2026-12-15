@@ -426,8 +426,13 @@ Describe 'Mise à jour d''un projet' {
                 $commit = @('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '--all', '-m')
                 git init --quiet --initial-branch main $repo | Out-Null
                 New-Item -ItemType Directory -Force (Join-Path $repo '.harness' 'tools') | Out-Null
-                # Faux write-manifest.ps1 : écrit un contenu reconnaissable à la place du vrai.
-                Set-Content (Join-Path $repo '.harness' 'tools' 'write-manifest.ps1') "Set-Content -NoNewline -Path (Join-Path `$PSScriptRoot '..' 'manifest.json') -Value 'regenere'"
+                # Faux write-manifest.ps1 : écrit un contenu reconnaissable à la place du vrai ; avec -Print, rend un
+                # manifeste dont une clé (outil/couvert.txt) est hors des dossiers connus du harness.
+                Set-Content (Join-Path $repo '.harness' 'tools' 'write-manifest.ps1') @'
+param([switch] $Print)
+if ($Print) { return [ordered]@{ 'CLAUDE.md' = 'x'; 'outil/couvert.txt' = 'y' } }
+Set-Content -NoNewline -Path (Join-Path $PSScriptRoot '..' 'manifest.json') -Value 'regenere'
+'@
                 foreach ($file in $Files) { Set-Content (Join-Path $repo $file) 'base' }
                 git -C $repo add --all | Out-Null
                 git -C $repo @commit base | Out-Null
@@ -466,6 +471,13 @@ Describe 'Mise à jour d''un projet' {
             Resolve-ManifestConflict -Path $repo | Should -BeTrue
             (Get-ProjectChanges -Path $repo).Conflicts | Should -Be @('scripts/launch.ps1')
             Get-Content -Raw (Join-Path $repo '.harness' 'manifest.json') | Should -Be 'regenere'
+        }
+
+        It 'laisse le manifeste en conflit quand une clé du manifeste rendu est aussi en conflit' {
+            New-Item -ItemType Directory -Force (Join-Path $TestDrive 'cle-couverte' 'outil') | Out-Null
+            $repo = New-ConflictRepo 'cle-couverte' @('.harness/manifest.json', 'outil/couvert.txt')
+            Resolve-ManifestConflict -Path $repo | Should -BeFalse
+            Get-Content -Raw (Join-Path $repo '.harness' 'manifest.json') | Should -BeLike '<<<<<<<*'
         }
 
         It 'laisse le manifeste en conflit quand un fichier qu''il couvre l''est aussi, pour ne pas signer ses marqueurs' {

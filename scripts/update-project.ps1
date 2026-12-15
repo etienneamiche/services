@@ -19,8 +19,8 @@
     Rien n'est commité : les changements restent dans l'arbre de travail, les conflits marqués en ligne
     (<<<<<<< / >>>>>>>) et inscrits comme non fusionnés dans l'index. Le script liste les fichiers en conflit ;
     la relecture, les tests et la PR dans l'app restent à faire. Un conflit ouvert l'arrête avant le copier update
-    suivant, sauf celui du manifeste du harness (.harness/manifest.json) quand il est seul : sans objet, il
-    le résout en le régénérant. C'est pourquoi un fichier du harness modifié à la main ou absent est refusé
+    suivant, sauf celui du manifeste du harness (.harness/manifest.json) quand aucun autre fichier du harness
+    n'est en conflit : sans objet, il le résout en le régénérant. C'est pourquoi un fichier du harness modifié à la main ou absent est refusé
     avant toute écriture : il serait signé par cette régénération.
     En cas d'échec, il dit à quelle étape il s'est arrêté et ce qui reste ; git restore --source=HEAD --staged
     --worktree . puis git clean -fd remettent le projet dans son état d'avant, conflits compris.

@@ -412,8 +412,12 @@ function Resolve-ManifestConflict {
     $manifest = '.harness/manifest.json'
     $conflicts = (Get-ProjectChanges -Path $Path).Conflicts
     if ($conflicts -notcontains $manifest) { return $false }
-    # Chemins couverts par le manifeste : ceux que lit write-manifest.ps1.
-    $covered = @($conflicts | Where-Object { $_ -ne $manifest -and $_ -match '^(CLAUDE\.md|\.claude/settings\.json|\.harness/|\.claude/(agents|skills)/)' })
+    # Fichiers couverts par le manifeste : les clés que rend l'outil du projet (il suit sa version du harness), plus
+    # les dossiers qu'il lit, pour un fichier en conflit supprimé d'un côté.
+    $keys = @((& (Join-Path $Path '.harness' 'tools' 'write-manifest.ps1') -Print).Keys)
+    $covered = @($conflicts | Where-Object {
+            $_ -ne $manifest -and ($_ -in $keys -or $_ -match '^(CLAUDE\.md|\.claude/settings\.json|\.harness/|\.claude/(agents|skills)/)')
+        })
     if ($covered) { return $false }
     $global:LASTEXITCODE = 0
     & pwsh -NoProfile -NonInteractive -File (Join-Path $Path '.harness' 'tools' 'write-manifest.ps1')
