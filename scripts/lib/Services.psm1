@@ -386,6 +386,86 @@ function Get-ProjectChanges {
     [pscustomobject]@{ Changed = $changed; Conflicts = $conflicts }
 }
 
+function Get-HarnessDrift {
+    # Fichiers du harness qui ne correspondent plus au manifeste commité (modifiés ou absents), comme le contrôle
+    # d'intégrité du doctor, avec l'outil d'écriture du manifeste du projet. Un fichier ajouté n'en est pas.
+    # Rend $null sans manifeste.
+    param([Parameter(Mandatory)] [string] $Path)
+    $manifest = Join-Path $Path '.harness' 'manifest.json'
+    if (-not (Test-Path $manifest)) { return $null }
+    $expected = Get-Content $manifest -Raw | ConvertFrom-Json -AsHashtable
+    $actual = & (Join-Path $Path '.harness' 'tools' 'write-manifest.ps1') -Print
+    @($expected.Keys | Where-Object { -not $actual.Contains($_) -or $actual[$_] -ne $expected[$_] } | Sort-Object)
+}
+
+function Resolve-ManifestConflict {
+    # Le manifeste du harness est l'empreinte de ses fichiers, écrite à la fin de chaque rendu. Copier fusionne celui
+    # du projet avec ceux de deux rendus neufs, où `claude plugin install` vient de réécrire .claude/settings.json ;
+    # dans le projet, le plugin est déjà installé et le fichier reste tel quel. Les empreintes diffèrent, et un
+    # changement voisin du nouveau rendu donne un conflit sans objet. Il se résout en le régénérant depuis les fichiers
+    # du projet, ce qui n'est sûr que si ces fichiers étaient intacts avant la mise à jour (Get-HarnessDrift, contrôlé
+    # par les scripts) et si aucun autre fichier couvert par le manifeste n'est en conflit : sinon ses marqueurs de
+    # conflit seraient signés. Un conflit hors du manifeste (scripts/, .github/…) n'empêche rien. Le manifeste reste
+    # non indexé, comme les autres changements de Copier.
+    # Rend $true si le conflit a été résolu.
+    param([Parameter(Mandatory)] [string] $Path)
+    $manifest = '.harness/manifest.json'
+    $conflicts = (Get-ProjectChanges -Path $Path).Conflicts
+    if ($conflicts -notcontains $manifest) { return $false }
+    # Fichiers couverts par le manifeste : d'abord les dossiers qu'il lit (dont .harness/, où est l'outil d'écriture :
+    # un outil en conflit n'est donc jamais exécuté), puis les clés que rend l'outil du projet, qui suit sa version du
+    # harness.
+    $others = @($conflicts | Where-Object { $_ -ne $manifest })
+    if ($others -match '^(CLAUDE\.md|\.claude/settings\.json|\.harness/|\.claude/(agents|skills)/)') { return $false }
+    if ($others) {
+        $keys = @((& (Join-Path $Path '.harness' 'tools' 'write-manifest.ps1') -Print).Keys)
+        if ($others | Where-Object { $_ -in $keys }) { return $false }
+    }
+    $global:LASTEXITCODE = 0
+    & pwsh -NoProfile -NonInteractive -File (Join-Path $Path '.harness' 'tools' 'write-manifest.ps1')
+    if ($LASTEXITCODE -ne 0) { throw "Régénération du manifeste du harness : code de sortie $LASTEXITCODE" }
+    git -C $Path add -- $manifest
+    if ($LASTEXITCODE -eq 0) { git -C $Path restore --staged -- $manifest }
+    if ($LASTEXITCODE -ne 0) { throw "Résolution du conflit de $manifest : code de sortie $LASTEXITCODE" }
+    $true
+}
+
+function Assert-NoConflict {
+    # copier update échoue sur un dépôt dont l'index a des chemins non fusionnés (git write-tree), avec une trace
+    # Python : refuser avant, en nommant les fichiers.
+    param([Parameter(Mandatory)] [string] $Path)
+    $conflicts = (Get-ProjectChanges -Path $Path).Conflicts
+    if ($conflicts) {
+        throw "conflits à résoudre avant ce copier update ($($conflicts.Count)) : $($conflicts -join ', ')"
+    }
+}
+
+function Invoke-CopierUpdate {
+    # copier update d'une brique d'un projet (dossier $Dir, harness à la racine), après Assert-NoConflict. Un échec
+    # de Copier lève une erreur avant toute autre commande, qui remettrait le code de sortie à 0. Pour le harness, le
+    # conflit sans objet du manifeste est ensuite résolu (Resolve-ManifestConflict).
+    param(
+        [Parameter(Mandatory)] [string] $Path,
+        [Parameter(Mandatory)] [string] $Dir,
+        [Parameter(Mandatory)] [string] $Answers,
+        [string[]] $Data = @(),
+        [switch] $Harness
+    )
+    Assert-NoConflict -Path $Path
+    $dataArgs = $Data | ForEach-Object { '--data'; $_ }
+    Push-Location $Dir
+    try {
+        $global:LASTEXITCODE = 0
+        copier update --quiet --trust --defaults --conflict inline --answers-file $Answers @dataArgs
+        $code = $LASTEXITCODE
+    }
+    finally { Pop-Location }
+    if ($code -ne 0) { throw "copier update : code de sortie $code" }
+    if ($Harness -and (Resolve-ManifestConflict -Path $Path)) {
+        Write-Host 'Manifeste du harness régénéré (conflit sans objet).' -ForegroundColor Yellow
+    }
+}
+
 function Format-RepoEntry {
     # Entrée repos.yaml d'une app créée par new-project.ps1, ajoutée en texte pour garder les commentaires du fichier.
     # Le thème n'est écrit que pour une app qui a un front (cadrage §11).
@@ -810,6 +890,6 @@ function Set-DevSecret {
 }
 
 Export-ModuleMember -Function Get-ServicesRoot, Read-ReposConfig, Update-SessionPath, Get-ToolVersion, Get-UpgradeHint,
-    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Get-LatestTag, Resolve-AddTarget, Get-AddPlan, Update-RepoEntryText, Get-ProjectChanges, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
+    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Get-LatestTag, Resolve-AddTarget, Get-AddPlan, Update-RepoEntryText, Get-ProjectChanges, Get-HarnessDrift, Resolve-ManifestConflict, Assert-NoConflict, Invoke-CopierUpdate, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
     New-DevSecretValue, Get-DevSecretKeys, Get-DevSecretEntries, Read-DevSecretValue, Assert-DevSecretTarget, Set-DevSecret,
     Get-DeclaredFrontPort, Get-DeclaredBackPort, Get-DeclaredDbPort, Get-PortUsage, Get-NextPortBlock, Get-ProjectPorts, Test-PortRegistry

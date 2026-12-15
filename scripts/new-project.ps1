@@ -37,6 +37,8 @@
          backend/openapi.json ;
       4. entrée de repos.yaml mise à jour (archi, thème avec un front, ports), pour un projet qui y est.
     Rien n'est commité, ni dans le projet ni dans services : le script liste les fichiers changés et les conflits.
+    Comme update-project.ps1, il refuse un fichier du harness modifié à la main ou absent, s'arrête sur un conflit
+    ouvert avant un copier update, et régénère le manifeste du harness s'il n'est en conflit avec aucun autre fichier du harness.
 
 .PARAMETER Name
     Nom du projet et du dépôt : minuscules, chiffres et tirets.
@@ -138,6 +140,8 @@ if ($Add) {
 
     $refusal = Get-UpdateRefusal -Plan @(Get-UpdatePlan -State $state)
     if ($refusal) { Stop-NewProject $refusal }
+    $drift = Get-HarnessDrift -Path $path
+    if ($drift) { Stop-NewProject "Fichiers du harness modifiés à la main ou absents : $($drift -join ', '). Les remettre à leur version (le doctor du projet les signale aussi), commiter, puis relancer." }
 
     # Les briques présentes doivent être au dernier tag : leur copier update ne fait alors que changer leurs réponses,
     # sans mêler une mise à jour du template à l'ajout. La nouvelle brique arrive à son dernier tag.
@@ -191,11 +195,7 @@ if ($Add) {
                 $data = $step.Data | ForEach-Object { '--data'; $_ }
                 switch ($addStep.Kind) {
                     'copy' { copier copy --quiet --trust --defaults @data $copySources[$step.Brick] $dir }
-                    'update' {
-                        Push-Location $dir
-                        try { copier update --quiet --trust --defaults --conflict inline --answers-file $step.Answers @data }
-                        finally { Pop-Location }
-                    }
+                    'update' { Invoke-CopierUpdate -Path $path -Dir $dir -Answers $step.Answers -Data $step.Data -Harness:($step.Brick -eq 'harness') }
                     'install' { pnpm --dir (Join-Path $path 'frontend') install }
                     'client' { pnpm --dir (Join-Path $path 'frontend') run api:generate }
                     'entry' { Set-Content -LiteralPath $reposFile -Value $reposText -NoNewline -Encoding utf8NoBOM }

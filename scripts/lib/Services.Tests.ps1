@@ -417,6 +417,141 @@ Describe 'Mise à jour d''un projet' {
             $changes.Conflicts | Should -BeNullOrEmpty
         }
     }
+
+    Context 'Resolve-ManifestConflict et Assert-NoConflict' {
+        BeforeAll {
+            function New-ConflictRepo([string] $Name, [string[]] $Files) {
+                # Conflit réel inscrit dans l'index (étapes 1 à 3), comme après un copier update --conflict inline.
+                $repo = Join-Path $TestDrive $Name
+                $commit = @('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '--all', '-m')
+                git init --quiet --initial-branch main $repo | Out-Null
+                New-Item -ItemType Directory -Force (Join-Path $repo '.harness' 'tools') | Out-Null
+                # Faux write-manifest.ps1 : écrit un contenu reconnaissable à la place du vrai ; avec -Print, rend un
+                # manifeste dont une clé (outil/couvert.txt) est hors des dossiers connus du harness.
+                Set-Content (Join-Path $repo '.harness' 'tools' 'write-manifest.ps1') @'
+param([switch] $Print)
+if ($Print) { return [ordered]@{ 'CLAUDE.md' = 'x'; 'outil/couvert.txt' = 'y' } }
+Set-Content -NoNewline -Path (Join-Path $PSScriptRoot '..' 'manifest.json') -Value 'regenere'
+'@
+                foreach ($file in $Files) { Set-Content (Join-Path $repo $file) 'base' }
+                git -C $repo add --all | Out-Null
+                git -C $repo @commit base | Out-Null
+                git -C $repo switch --quiet --create autre | Out-Null
+                foreach ($file in $Files) { Set-Content (Join-Path $repo $file) 'autre' }
+                git -C $repo @commit autre | Out-Null
+                git -C $repo switch --quiet main | Out-Null
+                foreach ($file in $Files) { Set-Content (Join-Path $repo $file) 'projet' }
+                git -C $repo @commit projet | Out-Null
+                git -C $repo merge --quiet autre 2>&1 | Out-Null
+                $repo
+            }
+        }
+
+        It 'régénère le manifeste en conflit, sans l''indexer, et lève le conflit' {
+            $repo = New-ConflictRepo 'manifeste' '.harness/manifest.json'
+            (Get-ProjectChanges -Path $repo).Conflicts | Should -Be @('.harness/manifest.json')
+            Resolve-ManifestConflict -Path $repo | Should -BeTrue
+            Get-Content -Raw (Join-Path $repo '.harness' 'manifest.json') | Should -Be 'regenere'
+            (Get-ProjectChanges -Path $repo).Conflicts | Should -BeNullOrEmpty
+            git -C $repo diff --cached --name-only | Should -BeNullOrEmpty
+            git -C $repo diff --name-only | Should -Be '.harness/manifest.json'
+            { Assert-NoConflict -Path $repo } | Should -Not -Throw
+        }
+
+        It 'ne touche pas un autre conflit, que Assert-NoConflict nomme' {
+            $repo = New-ConflictRepo 'autre-conflit' 'a.txt'
+            Resolve-ManifestConflict -Path $repo | Should -BeFalse
+            Test-Path (Join-Path $repo '.harness' 'manifest.json') | Should -BeFalse
+            { Assert-NoConflict -Path $repo } | Should -Throw '*conflits à résoudre avant ce copier update (1) : a.txt*'
+        }
+
+        It 'régénère le manifeste malgré un conflit hors du manifeste' {
+            New-Item -ItemType Directory -Force (Join-Path $TestDrive 'hors-manifeste' 'scripts') | Out-Null
+            $repo = New-ConflictRepo 'hors-manifeste' @('.harness/manifest.json', 'scripts/launch.ps1')
+            Resolve-ManifestConflict -Path $repo | Should -BeTrue
+            (Get-ProjectChanges -Path $repo).Conflicts | Should -Be @('scripts/launch.ps1')
+            Get-Content -Raw (Join-Path $repo '.harness' 'manifest.json') | Should -Be 'regenere'
+        }
+
+        It 'n''exécute pas l''outil d''écriture du manifeste quand il est lui-même en conflit' {
+            $repo = New-ConflictRepo 'outil-en-conflit' @('.harness/manifest.json', '.harness/tools/write-manifest.ps1')
+            Resolve-ManifestConflict -Path $repo | Should -BeFalse
+            { Assert-NoConflict -Path $repo } | Should -Throw '*conflits à résoudre avant ce copier update (2)*'
+        }
+
+        It 'laisse le manifeste en conflit quand une clé du manifeste rendu est aussi en conflit' {
+            New-Item -ItemType Directory -Force (Join-Path $TestDrive 'cle-couverte' 'outil') | Out-Null
+            $repo = New-ConflictRepo 'cle-couverte' @('.harness/manifest.json', 'outil/couvert.txt')
+            Resolve-ManifestConflict -Path $repo | Should -BeFalse
+            Get-Content -Raw (Join-Path $repo '.harness' 'manifest.json') | Should -BeLike '<<<<<<<*'
+        }
+
+        It 'laisse le manifeste en conflit quand un fichier qu''il couvre l''est aussi, pour ne pas signer ses marqueurs' {
+            $repo = New-ConflictRepo 'deux-conflits' @('.harness/manifest.json', 'CLAUDE.md')
+            Resolve-ManifestConflict -Path $repo | Should -BeFalse
+            (Get-ProjectChanges -Path $repo).Conflicts | Should -Be @('.harness/manifest.json', 'CLAUDE.md')
+            Get-Content -Raw (Join-Path $repo '.harness' 'manifest.json') | Should -BeLike '<<<<<<<*'
+        }
+    }
+
+    Context 'Get-HarnessDrift' {
+        It 'nomme les fichiers du harness modifiés ou absents, pas les fichiers ajoutés, et rend $null sans manifeste' {
+            $repo = Join-Path $TestDrive 'derive'
+            New-Item -ItemType Directory -Force (Join-Path $repo '.harness' 'tools'), (Join-Path $repo '.claude' 'skills' 'a') | Out-Null
+            # Outil d'écriture du manifeste réduit à l'essentiel : mêmes paramètres et même forme de résultat.
+            Set-Content (Join-Path $repo '.harness' 'tools' 'write-manifest.ps1') @'
+param([switch] $Print)
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..' '..')).Path
+$manifest = [ordered]@{}
+foreach ($file in 'CLAUDE.md', '.claude/settings.json', '.claude/skills/a/SKILL.md') {
+    if (Test-Path (Join-Path $root $file)) { $manifest[$file] = (Get-FileHash (Join-Path $root $file)).Hash }
+}
+if ($Print) { return $manifest }
+$manifest | ConvertTo-Json | Set-Content (Join-Path $root '.harness' 'manifest.json')
+'@
+            Set-Content (Join-Path $repo 'CLAUDE.md') 'claude'
+            Set-Content (Join-Path $repo '.claude' 'settings.json') '{}'
+            Get-HarnessDrift -Path $repo | Should -BeNullOrEmpty
+            & (Join-Path $repo '.harness' 'tools' 'write-manifest.ps1')
+            Get-HarnessDrift -Path $repo | Should -BeNullOrEmpty
+            Set-Content (Join-Path $repo '.claude' 'skills' 'a' 'SKILL.md') 'ajouté'
+            Get-HarnessDrift -Path $repo | Should -BeNullOrEmpty
+            Set-Content (Join-Path $repo 'CLAUDE.md') 'modifié à la main'
+            Remove-Item (Join-Path $repo '.claude' 'settings.json')
+            Get-HarnessDrift -Path $repo | Should -Be @('.claude/settings.json', 'CLAUDE.md')
+        }
+    }
+
+    Context 'Invoke-CopierUpdate' {
+        BeforeAll {
+            $repo = Join-Path $TestDrive 'copier'
+            git init --quiet $repo | Out-Null
+            # Mock exige que la commande existe : une fonction factice tient lieu de Copier sur un poste qui ne l'a pas.
+            $global:ServicesTestsFakeCopier = -not (Get-Command copier -ErrorAction SilentlyContinue)
+            if ($global:ServicesTestsFakeCopier) { function global:copier { } }
+        }
+
+        AfterAll {
+            if ($global:ServicesTestsFakeCopier) { Remove-Item -Path Function:\copier }
+            Remove-Variable -Scope Global ServicesTestsFakeCopier -ErrorAction SilentlyContinue
+        }
+
+        It 'lève l''échec de Copier sans passer à la résolution du manifeste' {
+            Mock copier -ModuleName Services { $global:LASTEXITCODE = 3 }
+            Mock Resolve-ManifestConflict -ModuleName Services { $true }
+            { Invoke-CopierUpdate -Path $repo -Dir $repo -Answers '.copier-answers.harness.yml' -Harness } | Should -Throw '*code de sortie 3*'
+            Should -Invoke Resolve-ManifestConflict -ModuleName Services -Times 0 -Exactly
+        }
+
+        It 'résout le manifeste après le copier update du harness seulement, avec les --data' {
+            Mock copier -ModuleName Services { $global:LASTEXITCODE = 0 }
+            Mock Resolve-ManifestConflict -ModuleName Services { $false }
+            Invoke-CopierUpdate -Path $repo -Dir $repo -Answers 'a.yml' -Data @('x=1') -Harness
+            Invoke-CopierUpdate -Path $repo -Dir $repo -Answers 'b.yml'
+            Should -Invoke copier -ModuleName Services -Times 1 -Exactly -ParameterFilter { $args -contains '--data' -and $args -contains 'x=1' -and $args -contains 'a.yml' }
+            Should -Invoke Resolve-ManifestConflict -ModuleName Services -Times 1 -Exactly
+        }
+    }
 }
 
 Describe 'Get-LatestTag' {
