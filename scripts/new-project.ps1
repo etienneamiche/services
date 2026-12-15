@@ -37,6 +37,8 @@
          backend/openapi.json ;
       4. entrée de repos.yaml mise à jour (archi, thème avec un front, ports), pour un projet qui y est.
     Rien n'est commité, ni dans le projet ni dans services : le script liste les fichiers changés et les conflits.
+    Comme update-project.ps1, il s'arrête sur un conflit ouvert avant un copier update, et régénère le manifeste du
+    harness s'il est en conflit.
 
 .PARAMETER Name
     Nom du projet et du dépôt : minuscules, chiffres et tirets.
@@ -192,9 +194,13 @@ if ($Add) {
                 switch ($addStep.Kind) {
                     'copy' { copier copy --quiet --trust --defaults @data $copySources[$step.Brick] $dir }
                     'update' {
+                        Assert-NoConflict -Path $path
                         Push-Location $dir
                         try { copier update --quiet --trust --defaults --conflict inline --answers-file $step.Answers @data }
                         finally { Pop-Location }
+                        if ($step.Brick -eq 'harness' -and (Resolve-ManifestConflict -Path $path)) {
+                            Write-Host 'Manifeste du harness régénéré (conflit sans objet).' -ForegroundColor Yellow
+                        }
                     }
                     'install' { pnpm --dir (Join-Path $path 'frontend') install }
                     'client' { pnpm --dir (Join-Path $path 'frontend') run api:generate }

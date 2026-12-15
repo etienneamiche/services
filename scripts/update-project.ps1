@@ -18,6 +18,8 @@
 
     Rien n'est commité : les changements restent dans l'arbre de travail, les conflits marqués en ligne
     (<<<<<<< / >>>>>>>) et inscrits comme non fusionnés dans l'index. Le script liste les fichiers en conflit ;
+    un conflit ouvert l'arrête avant le copier update suivant, sauf celui du manifeste du harness
+    (.harness/manifest.json), sans objet, qu'il résout en le régénérant.
     la relecture, les tests et la PR dans l'app restent à faire. En cas d'échec, il dit à quelle étape il s'est
     arrêté ; git restore --source=HEAD --staged --worktree . puis git clean -fd remettent le projet dans son
     état d'avant, conflits compris.
@@ -96,9 +98,13 @@ try {
         $dir = if ($step.Dir) { Join-Path $path $step.Dir } else { $path }
         $data = $step.Data | ForEach-Object { '--data'; $_ }
         Invoke-Step "$($titles[$step.Brick]) depuis $($step.From), au dernier tag" {
+            Assert-NoConflict -Path $path
             Push-Location $dir
             try { copier update --quiet --trust --defaults --conflict inline --answers-file $step.Answers @data }
             finally { Pop-Location }
+            if ($step.Brick -eq 'harness' -and (Resolve-ManifestConflict -Path $path)) {
+                Write-Host 'Manifeste du harness régénéré (conflit sans objet).' -ForegroundColor Yellow
+            }
         }
     }
     if ($state.Archi.Frontend -eq 'react') {

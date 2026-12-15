@@ -386,6 +386,35 @@ function Get-ProjectChanges {
     [pscustomobject]@{ Changed = $changed; Conflicts = $conflicts }
 }
 
+function Resolve-ManifestConflict {
+    # Le manifeste du harness est l'empreinte de ses fichiers, écrite à la fin de chaque rendu. Copier fusionne celui
+    # du projet avec ceux de deux rendus neufs, où `claude plugin install` vient de réécrire .claude/settings.json ;
+    # dans le projet, le plugin est déjà installé et le fichier reste tel quel. Les empreintes diffèrent, et un
+    # changement voisin du nouveau rendu donne un conflit sans objet. Le régénérer depuis les fichiers du projet, comme
+    # le fait post-install.ps1, le résout ; il reste non indexé, comme les autres changements de Copier.
+    # Rend $true si le manifeste était en conflit.
+    param([Parameter(Mandatory)] [string] $Path)
+    $manifest = '.harness/manifest.json'
+    if ((Get-ProjectChanges -Path $Path).Conflicts -notcontains $manifest) { return $false }
+    $global:LASTEXITCODE = 0
+    & pwsh -NoProfile -NonInteractive -File (Join-Path $Path '.harness' 'tools' 'write-manifest.ps1')
+    if ($LASTEXITCODE -ne 0) { throw "Régénération du manifeste du harness : code de sortie $LASTEXITCODE" }
+    git -C $Path add -- $manifest
+    if ($LASTEXITCODE -eq 0) { git -C $Path restore --staged -- $manifest }
+    if ($LASTEXITCODE -ne 0) { throw "Résolution du conflit de $manifest : code de sortie $LASTEXITCODE" }
+    $true
+}
+
+function Assert-NoConflict {
+    # copier update échoue sur un dépôt dont l'index a des chemins non fusionnés (git write-tree), avec une trace
+    # Python : refuser avant, en nommant les fichiers.
+    param([Parameter(Mandatory)] [string] $Path)
+    $conflicts = (Get-ProjectChanges -Path $Path).Conflicts
+    if ($conflicts) {
+        throw "conflits à résoudre avant ce copier update ($($conflicts.Count)) : $($conflicts -join ', ')"
+    }
+}
+
 function Format-RepoEntry {
     # Entrée repos.yaml d'une app créée par new-project.ps1, ajoutée en texte pour garder les commentaires du fichier.
     # Le thème n'est écrit que pour une app qui a un front (cadrage §11).
@@ -810,6 +839,6 @@ function Set-DevSecret {
 }
 
 Export-ModuleMember -Function Get-ServicesRoot, Read-ReposConfig, Update-SessionPath, Get-ToolVersion, Get-UpgradeHint,
-    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Get-LatestTag, Resolve-AddTarget, Get-AddPlan, Update-RepoEntryText, Get-ProjectChanges, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
+    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Get-LatestTag, Resolve-AddTarget, Get-AddPlan, Update-RepoEntryText, Get-ProjectChanges, Resolve-ManifestConflict, Assert-NoConflict, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
     New-DevSecretValue, Get-DevSecretKeys, Get-DevSecretEntries, Read-DevSecretValue, Assert-DevSecretTarget, Set-DevSecret,
     Get-DeclaredFrontPort, Get-DeclaredBackPort, Get-DeclaredDbPort, Get-PortUsage, Get-NextPortBlock, Get-ProjectPorts, Test-PortRegistry

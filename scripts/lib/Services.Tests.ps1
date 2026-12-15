@@ -417,6 +417,49 @@ Describe 'Mise à jour d''un projet' {
             $changes.Conflicts | Should -BeNullOrEmpty
         }
     }
+
+    Context 'Resolve-ManifestConflict et Assert-NoConflict' {
+        BeforeAll {
+            function New-ConflictRepo([string] $Name, [string] $File) {
+                # Conflit réel inscrit dans l'index (étapes 1 à 3), comme après un copier update --conflict inline.
+                $repo = Join-Path $TestDrive $Name
+                $commit = @('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '--all', '-m')
+                git init --quiet --initial-branch main $repo | Out-Null
+                New-Item -ItemType Directory -Force (Join-Path $repo '.harness' 'tools') | Out-Null
+                # Faux write-manifest.ps1 : écrit un contenu reconnaissable à la place du vrai.
+                Set-Content (Join-Path $repo '.harness' 'tools' 'write-manifest.ps1') "Set-Content -NoNewline -Path (Join-Path `$PSScriptRoot '..' 'manifest.json') -Value 'regenere'"
+                Set-Content (Join-Path $repo $File) 'base'
+                git -C $repo add --all | Out-Null
+                git -C $repo @commit base | Out-Null
+                git -C $repo switch --quiet --create autre | Out-Null
+                Set-Content (Join-Path $repo $File) 'autre'
+                git -C $repo @commit autre | Out-Null
+                git -C $repo switch --quiet main | Out-Null
+                Set-Content (Join-Path $repo $File) 'projet'
+                git -C $repo @commit projet | Out-Null
+                git -C $repo merge --quiet autre 2>&1 | Out-Null
+                $repo
+            }
+        }
+
+        It 'régénère le manifeste en conflit, sans l''indexer, et lève le conflit' {
+            $repo = New-ConflictRepo 'manifeste' '.harness/manifest.json'
+            (Get-ProjectChanges -Path $repo).Conflicts | Should -Be @('.harness/manifest.json')
+            Resolve-ManifestConflict -Path $repo | Should -BeTrue
+            Get-Content -Raw (Join-Path $repo '.harness' 'manifest.json') | Should -Be 'regenere'
+            (Get-ProjectChanges -Path $repo).Conflicts | Should -BeNullOrEmpty
+            git -C $repo diff --cached --name-only | Should -BeNullOrEmpty
+            git -C $repo diff --name-only | Should -Be '.harness/manifest.json'
+            { Assert-NoConflict -Path $repo } | Should -Not -Throw
+        }
+
+        It 'ne touche pas un autre conflit, que Assert-NoConflict nomme' {
+            $repo = New-ConflictRepo 'autre-conflit' 'a.txt'
+            Resolve-ManifestConflict -Path $repo | Should -BeFalse
+            Test-Path (Join-Path $repo '.harness' 'manifest.json') | Should -BeFalse
+            { Assert-NoConflict -Path $repo } | Should -Throw '*conflits à résoudre avant ce copier update (1) : a.txt*'
+        }
+    }
 }
 
 Describe 'Get-LatestTag' {
