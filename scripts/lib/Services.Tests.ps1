@@ -473,6 +473,12 @@ Set-Content -NoNewline -Path (Join-Path $PSScriptRoot '..' 'manifest.json') -Val
             Get-Content -Raw (Join-Path $repo '.harness' 'manifest.json') | Should -Be 'regenere'
         }
 
+        It 'n''exécute pas l''outil d''écriture du manifeste quand il est lui-même en conflit' {
+            $repo = New-ConflictRepo 'outil-en-conflit' @('.harness/manifest.json', '.harness/tools/write-manifest.ps1')
+            Resolve-ManifestConflict -Path $repo | Should -BeFalse
+            { Assert-NoConflict -Path $repo } | Should -Throw '*conflits à résoudre avant ce copier update (2)*'
+        }
+
         It 'laisse le manifeste en conflit quand une clé du manifeste rendu est aussi en conflit' {
             New-Item -ItemType Directory -Force (Join-Path $TestDrive 'cle-couverte' 'outil') | Out-Null
             $repo = New-ConflictRepo 'cle-couverte' @('.harness/manifest.json', 'outil/couvert.txt')

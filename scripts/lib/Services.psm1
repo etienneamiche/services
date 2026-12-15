@@ -412,13 +412,15 @@ function Resolve-ManifestConflict {
     $manifest = '.harness/manifest.json'
     $conflicts = (Get-ProjectChanges -Path $Path).Conflicts
     if ($conflicts -notcontains $manifest) { return $false }
-    # Fichiers couverts par le manifeste : les clés que rend l'outil du projet (il suit sa version du harness), plus
-    # les dossiers qu'il lit, pour un fichier en conflit supprimé d'un côté.
-    $keys = @((& (Join-Path $Path '.harness' 'tools' 'write-manifest.ps1') -Print).Keys)
-    $covered = @($conflicts | Where-Object {
-            $_ -ne $manifest -and ($_ -in $keys -or $_ -match '^(CLAUDE\.md|\.claude/settings\.json|\.harness/|\.claude/(agents|skills)/)')
-        })
-    if ($covered) { return $false }
+    # Fichiers couverts par le manifeste : d'abord les dossiers qu'il lit (dont .harness/, où est l'outil d'écriture :
+    # un outil en conflit n'est donc jamais exécuté), puis les clés que rend l'outil du projet, qui suit sa version du
+    # harness.
+    $others = @($conflicts | Where-Object { $_ -ne $manifest })
+    if ($others -match '^(CLAUDE\.md|\.claude/settings\.json|\.harness/|\.claude/(agents|skills)/)') { return $false }
+    if ($others) {
+        $keys = @((& (Join-Path $Path '.harness' 'tools' 'write-manifest.ps1') -Print).Keys)
+        if ($others | Where-Object { $_ -in $keys }) { return $false }
+    }
     $global:LASTEXITCODE = 0
     & pwsh -NoProfile -NonInteractive -File (Join-Path $Path '.harness' 'tools' 'write-manifest.ps1')
     if ($LASTEXITCODE -ne 0) { throw "Régénération du manifeste du harness : code de sortie $LASTEXITCODE" }
