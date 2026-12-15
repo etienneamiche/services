@@ -18,11 +18,12 @@
 
     Rien n'est commité : les changements restent dans l'arbre de travail, les conflits marqués en ligne
     (<<<<<<< / >>>>>>>) et inscrits comme non fusionnés dans l'index. Le script liste les fichiers en conflit ;
-    un conflit ouvert l'arrête avant le copier update suivant, sauf celui du manifeste du harness
-    (.harness/manifest.json), sans objet, qu'il résout en le régénérant.
-    la relecture, les tests et la PR dans l'app restent à faire. En cas d'échec, il dit à quelle étape il s'est
-    arrêté ; git restore --source=HEAD --staged --worktree . puis git clean -fd remettent le projet dans son
-    état d'avant, conflits compris.
+    la relecture, les tests et la PR dans l'app restent à faire. Un conflit ouvert l'arrête avant le copier update
+    suivant, sauf celui du manifeste du harness (.harness/manifest.json) quand il est seul : sans objet, il
+    le résout en le régénérant. C'est pourquoi un fichier du harness modifié à la main ou absent est refusé
+    avant toute écriture : il serait signé par cette régénération.
+    En cas d'échec, il dit à quelle étape il s'est arrêté et ce qui reste ; git restore --source=HEAD --staged
+    --worktree . puis git clean -fd remettent le projet dans son état d'avant, conflits compris.
 
     Limite de Copier : l'ancien rendu de sa fusion ne lit que le fichier de réponses. Une brique créée avant
     template-react ou template-dotnet v0.4.0 n'y a pas ses réponses de liaison (elles étaient cachées) : sa fusion
@@ -75,6 +76,10 @@ if ($dirty) { Stop-Update "$path a des changements non commités : les commiter 
 $plan = @(Get-UpdatePlan -State $state)
 $refusal = Get-UpdateRefusal -Plan $plan
 if ($refusal) { Stop-Update $refusal }
+if ($plan.Brick -contains 'harness') {
+    $drift = Get-HarnessDrift -Path $path
+    if ($drift) { Stop-Update "Fichiers du harness modifiés à la main ou absents : $($drift -join ', '). Les remettre à leur version (le doctor du projet les signale aussi), commiter, puis relancer." }
+}
 Write-Host "Projet $Name ($path), archi « $($state.Archi.Name) », réponses depuis $($state.Source)." -ForegroundColor Cyan
 Write-Host "Ports : $(($state.Ports.Keys | ForEach-Object { "$_ $($state.Ports[$_])" }) -join ', ')." -ForegroundColor Cyan
 
@@ -93,28 +98,32 @@ function Invoke-Step([string] $Title, [scriptblock] $Action) {
     $done.Add($Title)
 }
 
-try {
+$steps = @(
     foreach ($step in $plan) {
-        $dir = if ($step.Dir) { Join-Path $path $step.Dir } else { $path }
-        $data = $step.Data | ForEach-Object { '--data'; $_ }
-        Invoke-Step "$($titles[$step.Brick]) depuis $($step.From), au dernier tag" {
-            Assert-NoConflict -Path $path
-            Push-Location $dir
-            try { copier update --quiet --trust --defaults --conflict inline --answers-file $step.Answers @data }
-            finally { Pop-Location }
-            if ($step.Brick -eq 'harness' -and (Resolve-ManifestConflict -Path $path)) {
-                Write-Host 'Manifeste du harness régénéré (conflit sans objet).' -ForegroundColor Yellow
-            }
-        }
+        [pscustomobject]@{ Title = "$($titles[$step.Brick]) depuis $($step.From), au dernier tag"; Step = $step }
     }
-    if ($state.Archi.Frontend -eq 'react') {
-        Invoke-Step 'pnpm install (frontend/)' { pnpm --dir (Join-Path $path 'frontend') install }
+    if ($state.Archi.Frontend -eq 'react') { [pscustomobject]@{ Title = 'pnpm install (frontend/)'; Step = $null } }
+)
+try {
+    foreach ($item in $steps) {
+        $step = $item.Step
+        Invoke-Step $item.Title {
+            if ($step) {
+                $dir = if ($step.Dir) { Join-Path $path $step.Dir } else { $path }
+                Invoke-CopierUpdate -Path $path -Dir $dir -Answers $step.Answers -Data $step.Data -Harness:($step.Brick -eq 'harness')
+            }
+            else { pnpm --dir (Join-Path $path 'frontend') install }
+        }
     }
 }
 catch {
     Write-Host "`nArrêt à l'étape « $current » : $($_.Exception.Message)" -ForegroundColor Red
     if ($done.Count) { Write-Host "Déjà fait : $($done -join ' ; ')." -ForegroundColor Yellow }
-    Write-Host "Rien n'est commité : git -C $path restore --source=HEAD --staged --worktree . puis git -C $path clean -fd remettent le projet dans son état d'avant." -ForegroundColor Yellow
+    $left = @($steps.Title | Where-Object { $_ -notin $done })
+    Write-Host "Reste à faire : $($left -join ' ; ')." -ForegroundColor Yellow
+    $conflicts = (Get-ProjectChanges -Path $path).Conflicts
+    if ($conflicts) { Write-Host "Conflits déjà inscrits ($($conflicts.Count)) : $($conflicts -join ', ')." -ForegroundColor Yellow }
+    Write-Host "Rien n'est commité. Pour finir : résoudre les conflits, commiter, puis relancer ce script pour les briques restantes. Pour revenir en arrière : git -C $path restore --source=HEAD --staged --worktree . puis git -C $path clean -fd, conflits compris." -ForegroundColor Yellow
     exit 1
 }
 

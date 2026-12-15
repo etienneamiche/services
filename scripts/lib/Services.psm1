@@ -386,16 +386,31 @@ function Get-ProjectChanges {
     [pscustomobject]@{ Changed = $changed; Conflicts = $conflicts }
 }
 
+function Get-HarnessDrift {
+    # Fichiers du harness qui ne correspondent plus au manifeste commité (modifiés ou absents), comme le contrôle
+    # d'intégrité du doctor, avec l'outil d'écriture du manifeste du projet. Un fichier ajouté n'en est pas.
+    # Rend $null sans manifeste.
+    param([Parameter(Mandatory)] [string] $Path)
+    $manifest = Join-Path $Path '.harness' 'manifest.json'
+    if (-not (Test-Path $manifest)) { return $null }
+    $expected = Get-Content $manifest -Raw | ConvertFrom-Json -AsHashtable
+    $actual = & (Join-Path $Path '.harness' 'tools' 'write-manifest.ps1') -Print
+    @($expected.Keys | Where-Object { -not $actual.Contains($_) -or $actual[$_] -ne $expected[$_] } | Sort-Object)
+}
+
 function Resolve-ManifestConflict {
     # Le manifeste du harness est l'empreinte de ses fichiers, écrite à la fin de chaque rendu. Copier fusionne celui
     # du projet avec ceux de deux rendus neufs, où `claude plugin install` vient de réécrire .claude/settings.json ;
     # dans le projet, le plugin est déjà installé et le fichier reste tel quel. Les empreintes diffèrent, et un
-    # changement voisin du nouveau rendu donne un conflit sans objet. Le régénérer depuis les fichiers du projet, comme
-    # le fait post-install.ps1, le résout ; il reste non indexé, comme les autres changements de Copier.
-    # Rend $true si le manifeste était en conflit.
+    # changement voisin du nouveau rendu donne un conflit sans objet. Il se résout en le régénérant depuis les fichiers
+    # du projet, ce qui n'est sûr que si ces fichiers étaient intacts avant la mise à jour (Get-HarnessDrift, contrôlé
+    # par les scripts) et si aucun autre fichier n'est en conflit : sinon un fichier modifié ou ses marqueurs de
+    # conflit seraient signés. Le manifeste reste non indexé, comme les autres changements de Copier.
+    # Rend $true si le conflit a été résolu.
     param([Parameter(Mandatory)] [string] $Path)
     $manifest = '.harness/manifest.json'
-    if ((Get-ProjectChanges -Path $Path).Conflicts -notcontains $manifest) { return $false }
+    $conflicts = (Get-ProjectChanges -Path $Path).Conflicts
+    if ($conflicts -notcontains $manifest -or @($conflicts).Count -gt 1) { return $false }
     $global:LASTEXITCODE = 0
     & pwsh -NoProfile -NonInteractive -File (Join-Path $Path '.harness' 'tools' 'write-manifest.ps1')
     if ($LASTEXITCODE -ne 0) { throw "Régénération du manifeste du harness : code de sortie $LASTEXITCODE" }
@@ -412,6 +427,32 @@ function Assert-NoConflict {
     $conflicts = (Get-ProjectChanges -Path $Path).Conflicts
     if ($conflicts) {
         throw "conflits à résoudre avant ce copier update ($($conflicts.Count)) : $($conflicts -join ', ')"
+    }
+}
+
+function Invoke-CopierUpdate {
+    # copier update d'une brique d'un projet (dossier $Dir, harness à la racine), après Assert-NoConflict. Un échec
+    # de Copier lève une erreur avant toute autre commande, qui remettrait le code de sortie à 0. Pour le harness, le
+    # conflit sans objet du manifeste est ensuite résolu (Resolve-ManifestConflict).
+    param(
+        [Parameter(Mandatory)] [string] $Path,
+        [Parameter(Mandatory)] [string] $Dir,
+        [Parameter(Mandatory)] [string] $Answers,
+        [string[]] $Data = @(),
+        [switch] $Harness
+    )
+    Assert-NoConflict -Path $Path
+    $dataArgs = $Data | ForEach-Object { '--data'; $_ }
+    Push-Location $Dir
+    try {
+        $global:LASTEXITCODE = 0
+        copier update --quiet --trust --defaults --conflict inline --answers-file $Answers @dataArgs
+        $code = $LASTEXITCODE
+    }
+    finally { Pop-Location }
+    if ($code -ne 0) { throw "copier update : code de sortie $code" }
+    if ($Harness -and (Resolve-ManifestConflict -Path $Path)) {
+        Write-Host 'Manifeste du harness régénéré (conflit sans objet).' -ForegroundColor Yellow
     }
 }
 
@@ -839,6 +880,6 @@ function Set-DevSecret {
 }
 
 Export-ModuleMember -Function Get-ServicesRoot, Read-ReposConfig, Update-SessionPath, Get-ToolVersion, Get-UpgradeHint,
-    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Get-LatestTag, Resolve-AddTarget, Get-AddPlan, Update-RepoEntryText, Get-ProjectChanges, Resolve-ManifestConflict, Assert-NoConflict, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
+    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Get-LatestTag, Resolve-AddTarget, Get-AddPlan, Update-RepoEntryText, Get-ProjectChanges, Get-HarnessDrift, Resolve-ManifestConflict, Assert-NoConflict, Invoke-CopierUpdate, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
     New-DevSecretValue, Get-DevSecretKeys, Get-DevSecretEntries, Read-DevSecretValue, Assert-DevSecretTarget, Set-DevSecret,
     Get-DeclaredFrontPort, Get-DeclaredBackPort, Get-DeclaredDbPort, Get-PortUsage, Get-NextPortBlock, Get-ProjectPorts, Test-PortRegistry
