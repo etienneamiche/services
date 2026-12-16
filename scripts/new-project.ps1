@@ -87,6 +87,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# ValidateSet ignore la casse, les templates et repos.yaml non.
+$Auth = $Auth.ToLowerInvariant()
 Import-Module (Join-Path $PSScriptRoot 'lib' 'Services.psm1') -Force
 
 # -WhatIf ne doit pas s'appliquer au chargement de powershell-yaml : il afficherait ses alias.

@@ -107,9 +107,10 @@ function Resolve-ProjectArchi {
         [string] $Frontend = 'react',
         [string] $Backend = 'none',
         [bool] $Postgres = $false,
-        [ValidateSet('none', 'forward-auth', 'oidc')] [string] $Auth = 'none',
+        [string] $Auth = 'none',
         [bool] $Google = $false
     )
+    if ($Auth -cnotin 'none', 'forward-auth', 'oidc') { throw "Auth inconnue « $Auth » (paramètre -Auth, ou bloc archi de repos.yaml) : none, forward-auth ou oidc, en minuscules." }
     if ($Frontend -eq 'none' -and $Backend -eq 'none') { throw 'Un projet a au moins un front ou un back : -Frontend react ou -Backend dotnet.' }
     $match = $script:AcceptedArchis | Where-Object {
         $_.Frontend -eq $Frontend -and $_.Backend -eq $Backend -and $_.Postgres -eq $Postgres
@@ -122,7 +123,7 @@ function Resolve-ProjectArchi {
     if ($Google -and ($Auth -ne 'oidc' -or $Frontend -eq 'none')) { throw "google va avec un front et auth: oidc (frontend: $Frontend, auth: $Auth)." }
     $name = $match.Name
     if ($Auth -ne 'none') { $name += " + auth ($Auth$(if ($Google) { ', google' }))" }
-    [ordered]@{ Name = $name; Frontend = $Frontend; Backend = $Backend; Postgres = $Postgres; Auth = $Auth; Google = $Google; Modules = $match.Modules }
+    [ordered]@{ Name = $name; Frontend = $match.Frontend; Backend = $match.Backend; Postgres = $Postgres; Auth = $Auth; Google = $Google; Modules = $match.Modules }
 }
 
 function Get-BrickData {
@@ -248,12 +249,13 @@ function Resolve-ProjectState {
         }
     }
     else {
+        # Avant Resolve-ProjectArchi : son refus (google sans oidc) ne dirait pas que les briques diffèrent.
+        if ($recorded.Auth.Count -eq 2 -and $recorded.Auth.react -ne $recorded.Auth.dotnet) {
+            throw "Le front et le back de $path n'ont pas la même auth ($($recorded.Auth.react), $($recorded.Auth.dotnet)). Elle se choisit à la création : changer une des briques à la main (README des templates)."
+        }
         $archi = Resolve-ProjectArchi -Frontend $(if ($bricks.Contains('react')) { 'react' } else { 'none' }) `
             -Backend $(if ($bricks.Contains('dotnet')) { 'dotnet' } else { 'none' }) -Postgres $hasDb `
-            -Auth $(if ($recorded.Auth.Contains('dotnet')) { $recorded.Auth.dotnet } else { 'none' }) -Google $recorded.Google
-        if ($recorded.Auth.Contains('react') -and $recorded.Auth.react -ne $archi.Auth) {
-            throw "Le front et le back de $path n'ont pas la même auth ($($recorded.Auth.react), $($archi.Auth))."
-        }
+            -Auth $(if ($recorded.Auth.Count) { @($recorded.Auth.Values)[0] } else { 'none' }) -Google $recorded.Google
         $theme = if ($bricks.Contains('react') -and $bricks.react.Contains('theme')) { $bricks.react.theme } else { 'app' }
         $ports = [ordered]@{}
         foreach ($brick in $script:PortOffsets.Keys) {

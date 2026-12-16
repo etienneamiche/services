@@ -54,6 +54,13 @@ Describe 'Test-ProjectName' {
         Test-ProjectName -Name ('a' * 59) -Config $config -Root $root -Postgres | Should -BeLike '*58 caractères au plus (59 ici)*'
         Test-ProjectName -Name ('a' * 59) -Config $config -Root $root | Should -BeNullOrEmpty
     }
+
+    It 'refuse avec auth un tiret final ou doublé, comme template-dotnet' {
+        Test-ProjectName -Name 'a-' -Config $config -Root $root -Auth | Should -BeLike '*ni tiret final ni tirets doublés*'
+        Test-ProjectName -Name 'a--b' -Config $config -Root $root -Auth | Should -BeLike '*ni tiret final ni tirets doublés*'
+        Test-ProjectName -Name 'a-b' -Config $config -Root $root -Auth | Should -BeNullOrEmpty
+        Test-ProjectName -Name 'a-' -Config $config -Root $root | Should -BeNullOrEmpty
+    }
 }
 
 Describe 'Resolve-ProjectArchi' {
@@ -111,6 +118,10 @@ Describe 'Resolve-ProjectArchi' {
         }
     }
 
+    It 'rend les valeurs de la liste, quelle que soit la casse reçue' {
+        (Resolve-ProjectArchi -Backend DOTNET).Backend | Should -BeExactly 'dotnet'
+    }
+
     It 'accepte google avec un front et oidc' {
         $archi = Resolve-ProjectArchi -Backend dotnet -Auth oidc -Google $true
         $archi.Name | Should -Be '.NET + React + auth (oidc, google)'
@@ -119,6 +130,8 @@ Describe 'Resolve-ProjectArchi' {
 
     It 'refuse <Label>' -ForEach @(
         @{ Label = 'auth sans back'; Splat = @{ Auth = 'oidc' }; Expected = "*Pas d'auth sans back*" }
+        @{ Label = 'une auth inconnue, en nommant repos.yaml'; Splat = @{ Backend = 'dotnet'; Auth = 'basic' }; Expected = '*Auth inconnue « basic »*repos.yaml*' }
+        @{ Label = 'une auth en majuscules, que les templates refusent'; Splat = @{ Backend = 'dotnet'; Auth = 'OIDC' }; Expected = '*Auth inconnue « OIDC »*' }
         @{ Label = 'google sans auth'; Splat = @{ Backend = 'dotnet'; Google = $true }; Expected = '*google va avec un front et auth: oidc*' }
         @{ Label = 'google avec forward-auth'; Splat = @{ Backend = 'dotnet'; Auth = 'forward-auth'; Google = $true }; Expected = '*google va avec un front et auth: oidc*' }
         @{ Label = 'google sans front'; Splat = @{ Frontend = 'none'; Backend = 'dotnet'; Auth = 'oidc'; Google = $true }; Expected = '*google va avec un front et auth: oidc*' }
@@ -357,8 +370,8 @@ Describe 'Mise à jour d''un projet' {
             Add-Answer $secured 'react' 'has_backend: true', 'api: openapi', 'back_port: 5281', 'auth: oidc', 'google: true'
             Add-Answer $secured 'dotnet' 'has_frontend: true', 'auth: oidc'
             $mixed = New-Project $root 'melange' 5290 -Front -Back
-            Add-Answer $mixed 'react' 'auth: forward-auth'
-            Add-Answer $mixed 'dotnet' 'auth: oidc'
+            Add-Answer $mixed 'react' 'auth: oidc', 'google: true'
+            Add-Answer $mixed 'dotnet' 'auth: forward-auth'
             Add-Answer (New-Project $root 'api-auth' 5300 -Back) 'dotnet' 'auth: oidc'
         }
 
@@ -384,7 +397,7 @@ Describe 'Mise à jour d''un projet' {
         }
 
         It 'refuse un projet -Local dont le front et le back n''ont pas la même auth' {
-            { Resolve-ProjectState -Name 'melange' -Config @{ repos = @() } -Root $root } | Should -Throw '*pas la même auth (forward-auth, oidc)*'
+            { Resolve-ProjectState -Name 'melange' -Config @{ repos = @() } -Root $root } | Should -Throw '*pas la même auth (oidc, forward-auth)*changer une des briques*'
         }
 
         It 'donne au front ajouté l''auth du back, et google sur demande' {
