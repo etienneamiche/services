@@ -62,13 +62,14 @@ function Get-UpgradeHint {
 
 # --- Projets : new-project.ps1 et launch.ps1 ------------------------------------------
 
-# Archis acceptées par new-project.ps1 (cadrage §3). Les autres lignes du tableau arrivent plus tard (voir la roadmap).
+# Archis acceptées par new-project.ps1 (cadrage §3). Celles qui ont un back existent aussi avec auth (Resolve-ProjectArchi).
+# Les autres lignes du tableau arrivent plus tard (voir la roadmap).
 $script:AcceptedArchis = @(
-    [ordered]@{ Name = 'React seul'; Frontend = 'react'; Backend = 'none'; Postgres = $false; Auth = 'none'; Modules = @('react') }
-    [ordered]@{ Name = '.NET seul'; Frontend = 'none'; Backend = 'dotnet'; Postgres = $false; Auth = 'none'; Modules = @('dotnet') }
-    [ordered]@{ Name = '.NET + BDD'; Frontend = 'none'; Backend = 'dotnet'; Postgres = $true; Auth = 'none'; Modules = @('dotnet') }
-    [ordered]@{ Name = '.NET + React'; Frontend = 'react'; Backend = 'dotnet'; Postgres = $false; Auth = 'none'; Modules = @('react', 'dotnet') }
-    [ordered]@{ Name = '.NET + React + BDD'; Frontend = 'react'; Backend = 'dotnet'; Postgres = $true; Auth = 'none'; Modules = @('react', 'dotnet') }
+    [ordered]@{ Name = 'React seul'; Frontend = 'react'; Backend = 'none'; Postgres = $false; Modules = @('react') }
+    [ordered]@{ Name = '.NET seul'; Frontend = 'none'; Backend = 'dotnet'; Postgres = $false; Modules = @('dotnet') }
+    [ordered]@{ Name = '.NET + BDD'; Frontend = 'none'; Backend = 'dotnet'; Postgres = $true; Modules = @('dotnet') }
+    [ordered]@{ Name = '.NET + React'; Frontend = 'react'; Backend = 'dotnet'; Postgres = $false; Modules = @('react', 'dotnet') }
+    [ordered]@{ Name = '.NET + React + BDD'; Frontend = 'react'; Backend = 'dotnet'; Postgres = $true; Modules = @('react', 'dotnet') }
 )
 
 # Types de dépôt qui reçoivent scripts/launch.ps1 du harness (même condition que son dossier dans le template).
@@ -80,14 +81,17 @@ $script:ReservedNames = @('drafts', 'scripts', 'docs', 'site')
 function Test-ProjectName {
     # Renvoie la raison du refus d'un nom de projet, ou $null s'il est libre (repos.yaml et disque).
     # -Postgres : 58 caractères au plus, comme le valide template-dotnet (la base dérive son nom de celui de l'app).
+    # -Auth : ni tiret final ni tirets doublés, comme le valide aussi template-dotnet (le nom préfixe les groupes Authentik).
     param(
         [Parameter(Mandatory)] [AllowEmptyString()] [string] $Name,
         [Parameter(Mandatory)] $Config,
         [string] $Root = (Get-ServicesRoot),
-        [switch] $Postgres
+        [switch] $Postgres,
+        [switch] $Auth
     )
     if ($Name -cnotmatch '^[a-z][a-z0-9-]*$') { return "« $Name » : minuscules, chiffres et tirets, en commençant par une lettre." }
     if ($Postgres -and $Name.Length -gt 58) { return "Avec une base, le nom du projet fait 58 caractères au plus ($($Name.Length) ici)." }
+    if ($Auth -and $Name -match '-(-|$)') { return 'Avec auth, le nom du projet n''a ni tiret final ni tirets doublés : il préfixe ses groupes Authentik.' }
     if ($Name -in $script:ReservedNames) { return "« $Name » est un dossier réservé de la racine services." }
     if (@($Config.repos | Where-Object { $_.name -eq $Name })) { return "« $Name » est déjà dans repos.yaml." }
     $path = Join-Path $Root $Name
@@ -97,26 +101,36 @@ function Test-ProjectName {
 
 function Resolve-ProjectArchi {
     # Renvoie l'archi acceptée (avec ses modules du harness), ou lève une erreur si elle n'existe pas encore.
+    # Auth : pour toute archi qui a un back, car l'utilisateur vient de l'API. Google : avec un front et oidc, la page de
+    # connexion étant celle du front.
     param(
         [string] $Frontend = 'react',
         [string] $Backend = 'none',
         [bool] $Postgres = $false,
-        [string] $Auth = 'none'
+        [string] $Auth = 'none',
+        [bool] $Google = $false
     )
+    if ($Auth -cnotin 'none', 'forward-auth', 'oidc') { throw "Auth inconnue « $Auth » (paramètre -Auth, ou bloc archi de repos.yaml) : none, forward-auth ou oidc, en minuscules." }
     if ($Frontend -eq 'none' -and $Backend -eq 'none') { throw 'Un projet a au moins un front ou un back : -Frontend react ou -Backend dotnet.' }
     $match = $script:AcceptedArchis | Where-Object {
-        $_.Frontend -eq $Frontend -and $_.Backend -eq $Backend -and $_.Postgres -eq $Postgres -and $_.Auth -eq $Auth
+        $_.Frontend -eq $Frontend -and $_.Backend -eq $Backend -and $_.Postgres -eq $Postgres
     } | Select-Object -First 1
     if (-not $match) {
         $names = ($script:AcceptedArchis | ForEach-Object { "« $($_.Name) »" }) -join ', '
-        throw "Archi non disponible (frontend: $Frontend, backend: $Backend, postgres: $($Postgres.ToString().ToLower()), auth: $Auth) : seules $names existent pour l'instant, les autres arrivent plus tard (voir la roadmap)."
+        throw "Archi non disponible (frontend: $Frontend, backend: $Backend, postgres: $($Postgres.ToString().ToLower())) : seules $names existent pour l'instant, les autres arrivent plus tard (voir la roadmap)."
     }
-    $match
+    if ($Auth -ne 'none' -and $Backend -eq 'none') { throw "Pas d'auth sans back (auth: $Auth) : l'utilisateur et ses permissions viennent de l'API." }
+    if ($Google -and ($Auth -ne 'oidc' -or $Frontend -eq 'none')) { throw "google va avec un front et auth: oidc (frontend: $Frontend, auth: $Auth)." }
+    $name = $match.Name
+    if ($Auth -ne 'none') { $name += " + auth ($Auth$(if ($Google) { ', google' }))" }
+    [ordered]@{ Name = $name; Frontend = $match.Frontend; Backend = $match.Backend; Postgres = $Postgres; Auth = $Auth; Google = $Google; Modules = $match.Modules }
 }
 
 function Get-BrickData {
     # Réponses Copier de chaque brique de l'archi (`--data clé=valeur`), réponses de liaison comprises : un front
     # relié au back reçoit has_backend, api: openapi et le port du back ; le back reçoit has_frontend, et sa base.
+    # auth, la même pour les deux, et google ne sont passés que s'ils ne valent pas leur défaut : une app créée avant
+    # template-react v0.5.0 n'a pas google dans son fichier de réponses, et Get-UpdateRefusal la refuserait.
     # Depuis template-react et template-dotnet v0.4.0, Copier les enregistre ; elles restent passées à chaque mise à jour,
     # depuis l'archi et les ports de repos.yaml, pour que le projet suive son entrée.
     param(
@@ -129,11 +143,14 @@ function Get-BrickData {
     if ($Archi.Frontend -eq 'react') {
         $data.react = @("project_name=$Name", "theme=$Theme", "port=$($Ports.front)")
         if ($Archi.Backend -eq 'dotnet') { $data.react += @('has_backend=true', 'api=openapi', "back_port=$($Ports.back)") }
+        if ($Archi.Auth -ne 'none') { $data.react += "auth=$($Archi.Auth)" }
+        if ($Archi.Google) { $data.react += 'google=true' }
     }
     if ($Archi.Backend -eq 'dotnet') {
         $data.dotnet = @("project_name=$Name", "port=$($Ports.back)")
         if ($Archi.Frontend -eq 'react') { $data.dotnet += 'has_frontend=true' }
         if ($Archi.Postgres) { $data.dotnet += @('postgres=true', "db_port=$($Ports.db)") }
+        if ($Archi.Auth -ne 'none') { $data.dotnet += "auth=$($Archi.Auth)" }
     }
     $data
 }
@@ -169,10 +186,24 @@ function Get-ProjectBricks {
     $bricks
 }
 
+function Get-RecordedAuth {
+    # L'auth enregistrée par chaque brique présente : nom → valeur (none si la brique ne l'a pas, créée avant la question).
+    # google n'existe que pour le front.
+    param([Parameter(Mandatory)] [System.Collections.IDictionary] $Bricks)
+    $recorded = [ordered]@{}
+    foreach ($brick in 'react', 'dotnet') {
+        if (-not $Bricks.Contains($brick)) { continue }
+        $recorded[$brick] = if ($Bricks[$brick].Contains('auth')) { $Bricks[$brick].auth } else { 'none' }
+    }
+    $google = $Bricks.Contains('react') -and $Bricks.react.Contains('google') -and $Bricks.react.google -eq 'true'
+    [pscustomobject]@{ Auth = $recorded; Google = $google }
+}
+
 function Resolve-ProjectState {
     # Archi, thème et ports d'un projet existant, pour le mettre à jour : depuis repos.yaml (app active), sinon depuis
     # le disque (projet -Local : briques présentes, ports déclarés). Lève une erreur si le projet est inconnu, si son archi
-    # n'est pas acceptée, ou si repos.yaml annonce une brique absente du disque (ou l'inverse).
+    # n'est pas acceptée, ou si repos.yaml annonce une brique absente du disque (ou l'inverse). L'auth se choisit à la
+    # création : repos.yaml et chaque brique doivent avoir la même, une mise à jour n'en change pas.
     param(
         [Parameter(Mandatory)] [string] $Name,
         [Parameter(Mandatory)] $Config,
@@ -188,13 +219,15 @@ function Resolve-ProjectState {
     $bricks = Get-ProjectBricks -Path $path
     if (-not $bricks.Contains('harness')) { throw "$path n'a pas de .copier-answers.harness.yml : ce n'est pas un projet créé par new-project.ps1." }
     $hasDb = [bool] (Get-DeclaredDbPort -Path $path)
+    $recorded = Get-RecordedAuth -Bricks $bricks
 
     if ($repo) {
         if (-not $repo.ContainsKey('archi')) { throw "« $Name » n'a pas de bloc archi dans repos.yaml." }
         $shape = Get-PortShapeProblem -Repo $repo
         if ($shape) { throw $shape }
         $a = $repo.archi
-        $archi = Resolve-ProjectArchi -Frontend $a.frontend -Backend $a.backend -Postgres ([bool] $a.postgres) -Auth $a.auth
+        $archi = Resolve-ProjectArchi -Frontend $a.frontend -Backend $a.backend -Postgres ([bool] $a.postgres) `
+            -Auth $a.auth -Google ($a.Contains('google') -and [bool] $a.google)
         $theme = if ($repo.ContainsKey('theme')) { [string] $repo.theme } else { 'app' }
         $ports = [ordered]@{}
         if ($repo.ContainsKey('ports')) {
@@ -207,10 +240,22 @@ function Resolve-ProjectState {
             if ($archi.Postgres -ne $hasDb) { "base (postgres: $($archi.Postgres.ToString().ToLower()))" }
         )
         if ($gaps) { throw "repos.yaml et $path ne décrivent pas les mêmes briques : $($gaps -join ', ')." }
+        $gaps = @(
+            foreach ($brick in $recorded.Auth.Keys) { if ($recorded.Auth[$brick] -ne $archi.Auth) { "$brick (auth: $($recorded.Auth[$brick]))" } }
+            if ($recorded.Google -ne $archi.Google) { "react (google: $($recorded.Google.ToString().ToLower()))" }
+        )
+        if ($gaps) {
+            throw "repos.yaml (auth: $($archi.Auth), google: $($archi.Google.ToString().ToLower())) et $path n'ont pas la même auth : $($gaps -join ', '). Elle se choisit à la création : corriger repos.yaml, ou changer les briques à la main (README des templates)."
+        }
     }
     else {
+        # Avant Resolve-ProjectArchi : son refus (google sans oidc) ne dirait pas que les briques diffèrent.
+        if ($recorded.Auth.Count -eq 2 -and $recorded.Auth.react -ne $recorded.Auth.dotnet) {
+            throw "Le front et le back de $path n'ont pas la même auth ($($recorded.Auth.react), $($recorded.Auth.dotnet)). Elle se choisit à la création : changer une des briques à la main (README des templates)."
+        }
         $archi = Resolve-ProjectArchi -Frontend $(if ($bricks.Contains('react')) { 'react' } else { 'none' }) `
-            -Backend $(if ($bricks.Contains('dotnet')) { 'dotnet' } else { 'none' }) -Postgres $hasDb
+            -Backend $(if ($bricks.Contains('dotnet')) { 'dotnet' } else { 'none' }) -Postgres $hasDb `
+            -Auth $(if ($recorded.Auth.Count) { @($recorded.Auth.Values)[0] } else { 'none' }) -Google $recorded.Google
         $theme = if ($bricks.Contains('react') -and $bricks.react.Contains('theme')) { $bricks.react.theme } else { 'app' }
         $ports = [ordered]@{}
         foreach ($brick in $script:PortOffsets.Keys) {
@@ -282,17 +327,20 @@ function Get-LatestTag {
 
 function Resolve-AddTarget {
     # Archi et ports d'un projet après l'ajout d'une brique, dans le bloc de ports qu'il a déjà. Lève une erreur qui dit
-    # pourquoi l'ajout est refusé : brique déjà là, base seule ajoutée à un back existant, archi non disponible.
+    # pourquoi l'ajout est refusé : brique déjà là, base seule ajoutée à un back existant, archi non disponible. Le front
+    # ajouté reprend l'auth du back ; un back ajouté n'en a pas, car le front présent n'y est pas préparé.
     param(
         [Parameter(Mandatory)] $State,
         [Parameter(Mandatory)] [ValidateSet('react', 'dotnet')] [string] $Add,
-        [switch] $Postgres
+        [switch] $Postgres,
+        [switch] $Google
     )
     $a = $State.Archi
+    if ($Google -and $Add -ne 'react') { throw '-Google va avec -Add react : le bouton est celui du front.' }
     if ($Add -eq 'react') {
         if ($a.Frontend -ne 'none') { throw "« $($State.Name) » a déjà un front (archi « $($a.Name) »)." }
         if ($Postgres) { throw '-Postgres va avec -Add dotnet : la base appartient au back.' }
-        $archi = Resolve-ProjectArchi -Frontend 'react' -Backend $a.Backend -Postgres $a.Postgres -Auth $a.Auth
+        $archi = Resolve-ProjectArchi -Frontend 'react' -Backend $a.Backend -Postgres $a.Postgres -Auth $a.Auth -Google $Google.IsPresent
     }
     else {
         if ($a.Backend -ne 'none') {
@@ -302,7 +350,7 @@ function Resolve-AddTarget {
             throw "« $($State.Name) » a déjà un back (archi « $($a.Name) »)."
         }
         if ($Postgres -and $State.Name.Length -gt 58) { throw "Avec une base, le nom du projet fait 58 caractères au plus ($($State.Name.Length) ici)." }
-        $archi = Resolve-ProjectArchi -Frontend $a.Frontend -Backend 'dotnet' -Postgres $Postgres.IsPresent -Auth $a.Auth
+        $archi = Resolve-ProjectArchi -Frontend $a.Frontend -Backend 'dotnet' -Postgres $Postgres.IsPresent
     }
     $first = @($State.Ports.Keys)[0]
     $block = $State.Ports[$first] - $script:PortOffsets[$first]
@@ -481,7 +529,7 @@ function Format-RepoEntry {
         '    visibility: private'
         '    status: active'
         if ($Archi.Frontend -ne 'none') { "    theme: $Theme" }
-        "    archi: { frontend: $($Archi.Frontend), backend: $($Archi.Backend), postgres: $($Archi.Postgres.ToString().ToLower()), auth: $($Archi.Auth) }"
+        "    archi: { frontend: $($Archi.Frontend), backend: $($Archi.Backend), postgres: $($Archi.Postgres.ToString().ToLower()), auth: $($Archi.Auth)$(if ($Archi.Google) { ', google: true' }) }"
     )
     if ($Ports -and $Ports.Count) {
         $lines += "    ports: { $(($Ports.Keys | ForEach-Object { "${_}: $($Ports[$_])" }) -join ', ') }"

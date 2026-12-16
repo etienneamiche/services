@@ -54,6 +54,13 @@ Describe 'Test-ProjectName' {
         Test-ProjectName -Name ('a' * 59) -Config $config -Root $root -Postgres | Should -BeLike '*58 caractères au plus (59 ici)*'
         Test-ProjectName -Name ('a' * 59) -Config $config -Root $root | Should -BeNullOrEmpty
     }
+
+    It 'refuse avec auth un tiret final ou doublé, comme template-dotnet' {
+        Test-ProjectName -Name 'a-' -Config $config -Root $root -Auth | Should -BeLike '*ni tiret final ni tirets doublés*'
+        Test-ProjectName -Name 'a--b' -Config $config -Root $root -Auth | Should -BeLike '*ni tiret final ni tirets doublés*'
+        Test-ProjectName -Name 'a-b' -Config $config -Root $root -Auth | Should -BeNullOrEmpty
+        Test-ProjectName -Name 'a-' -Config $config -Root $root | Should -BeNullOrEmpty
+    }
 }
 
 Describe 'Resolve-ProjectArchi' {
@@ -88,13 +95,48 @@ Describe 'Resolve-ProjectArchi' {
     }
 
     It 'refuse <Label>, qui n''existe pas encore, en citant les archis existantes' -ForEach @(
-        @{ Label = '.NET + React + auth'; Splat = @{ Backend = 'dotnet'; Auth = 'oidc' } }
-        @{ Label = 'React + auth'; Splat = @{ Auth = 'oidc' } }
         @{ Label = 'React + BDD'; Splat = @{ Postgres = $true } }
-        @{ Label = '.NET + BDD + auth'; Splat = @{ Frontend = 'none'; Backend = 'dotnet'; Postgres = $true; Auth = 'oidc' } }
         @{ Label = 'Python seul'; Splat = @{ Frontend = 'none'; Backend = 'python' } }
     ) {
         { Resolve-ProjectArchi @Splat } | Should -Throw '*« React seul », « .NET seul », « .NET + BDD », « .NET + React », « .NET + React + BDD »*voir la roadmap*'
+    }
+
+    It 'accepte <Auth> pour chaque archi qui a un back, sans changer ses modules' -ForEach @(
+        @{ Auth = 'forward-auth' }
+        @{ Auth = 'oidc' }
+    ) {
+        foreach ($front in 'none', 'react') {
+            foreach ($db in $false, $true) {
+                $plain = Resolve-ProjectArchi -Frontend $front -Backend dotnet -Postgres $db
+                $archi = Resolve-ProjectArchi -Frontend $front -Backend dotnet -Postgres $db -Auth $Auth
+                $archi.Name | Should -Be "$($plain.Name) + auth ($Auth)"
+                $archi.Auth | Should -Be $Auth
+                $archi.Google | Should -BeFalse
+                $archi.Modules | Should -Be $plain.Modules
+                $plain.Auth | Should -Be 'none'
+            }
+        }
+    }
+
+    It 'rend les valeurs de la liste, quelle que soit la casse reçue' {
+        (Resolve-ProjectArchi -Backend DOTNET).Backend | Should -BeExactly 'dotnet'
+    }
+
+    It 'accepte google avec un front et oidc' {
+        $archi = Resolve-ProjectArchi -Backend dotnet -Auth oidc -Google $true
+        $archi.Name | Should -Be '.NET + React + auth (oidc, google)'
+        $archi.Google | Should -BeTrue
+    }
+
+    It 'refuse <Label>' -ForEach @(
+        @{ Label = 'auth sans back'; Splat = @{ Auth = 'oidc' }; Expected = "*Pas d'auth sans back*" }
+        @{ Label = 'une auth inconnue, en nommant repos.yaml'; Splat = @{ Backend = 'dotnet'; Auth = 'basic' }; Expected = '*Auth inconnue « basic »*repos.yaml*' }
+        @{ Label = 'une auth en majuscules, que les templates refusent'; Splat = @{ Backend = 'dotnet'; Auth = 'OIDC' }; Expected = '*Auth inconnue « OIDC »*' }
+        @{ Label = 'google sans auth'; Splat = @{ Backend = 'dotnet'; Google = $true }; Expected = '*google va avec un front et auth: oidc*' }
+        @{ Label = 'google avec forward-auth'; Splat = @{ Backend = 'dotnet'; Auth = 'forward-auth'; Google = $true }; Expected = '*google va avec un front et auth: oidc*' }
+        @{ Label = 'google sans front'; Splat = @{ Frontend = 'none'; Backend = 'dotnet'; Auth = 'oidc'; Google = $true }; Expected = '*google va avec un front et auth: oidc*' }
+    ) {
+        { Resolve-ProjectArchi @Splat } | Should -Throw $Expected
     }
 
     It 'refuse un projet sans front ni back' {
@@ -152,6 +194,17 @@ Describe 'Format-RepoEntry' {
     }
 }
 
+Describe 'Format-RepoEntry avec auth' {
+    It 'écrit auth, et google seulement quand il est choisi' {
+        Import-Module powershell-yaml
+        $google = Format-RepoEntry -Name 'factures' -Theme 'app' -Archi (Resolve-ProjectArchi -Backend dotnet -Auth oidc -Google $true)
+        $repo = ("repos:`n$google`n" | ConvertFrom-Yaml).repos[0]
+        $repo.archi.auth | Should -Be 'oidc'
+        $repo.archi.google | Should -BeTrue
+        Format-RepoEntry -Name 'factures' -Theme 'app' -Archi (Resolve-ProjectArchi -Backend dotnet -Auth oidc) | Should -Not -BeLike '*google*'
+    }
+}
+
 Describe 'Get-BrickData' {
     BeforeAll {
         function Get-Data($Splat) {
@@ -177,6 +230,15 @@ Describe 'Get-BrickData' {
         $data = Get-Data @{ Backend = 'dotnet'; Postgres = $true }
         $data.react | Should -Be @('project_name=atelier', 'theme=tech', 'port=5260', 'has_backend=true', 'api=openapi', 'back_port=5261')
         $data.dotnet | Should -Be @('project_name=atelier', 'port=5261', 'has_frontend=true', 'postgres=true', 'db_port=5262')
+    }
+
+    It 'passe la même auth aux deux briques, et google au front seul' {
+        $data = Get-Data @{ Backend = 'dotnet'; Auth = 'oidc'; Google = $true }
+        $data.react | Select-Object -Last 2 | Should -Be @('auth=oidc', 'google=true')
+        $data.dotnet | Should -Be @('project_name=atelier', 'port=5261', 'has_frontend=true', 'auth=oidc')
+        $data = Get-Data @{ Backend = 'dotnet'; Auth = 'forward-auth' }
+        $data.react[-1] | Should -Be 'auth=forward-auth'
+        $data.dotnet[-1] | Should -Be 'auth=forward-auth'
     }
 
     It 'relie aussi le front et le back de « .NET + React », sans base' {
@@ -272,7 +334,8 @@ Describe 'Mise à jour d''un projet' {
             @{ Label = 'qui ignore la base du disque'; Archi = @{ frontend = 'react'; backend = 'dotnet'; postgres = $false; auth = 'none' }; Ports = @{ front = 5230; back = 5231 }; Expected = '*mêmes briques : base (postgres: false)*' }
             @{ Label = 'sans port pour une brique'; Archi = @{ frontend = 'react'; backend = 'dotnet'; postgres = $true; auth = 'none' }; Ports = @{ front = 5230; back = 5231 }; Expected = '*pas de port pour : db (repos.yaml)*' }
             @{ Label = 'aux ports mal formés'; Archi = @{ frontend = 'react'; backend = 'dotnet'; postgres = $true; auth = 'none' }; Ports = 5230; Expected = '*ports doit être une table*' }
-            @{ Label = 'à l''archi refusée'; Archi = @{ frontend = 'react'; backend = 'dotnet'; postgres = $true; auth = 'oidc' }; Ports = @{ front = 5230; back = 5231; db = 5232 }; Expected = '*Archi non disponible*' }
+            @{ Label = 'à l''auth différente de celle des briques'; Archi = @{ frontend = 'react'; backend = 'dotnet'; postgres = $true; auth = 'oidc' }; Ports = @{ front = 5230; back = 5231; db = 5232 }; Expected = '*pas la même auth : react (auth: none), dotnet (auth: none)*' }
+            @{ Label = 'à l''archi refusée'; Archi = @{ frontend = 'react'; backend = 'python'; postgres = $false; auth = 'none' }; Ports = @{ front = 5230; back = 5231 }; Expected = '*Archi non disponible*' }
         ) {
             $bad = @{ repos = @(@{ name = 'atelier'; kind = 'app'; status = 'active'; fullPath = $full; theme = 'app'; archi = $Archi; ports = $Ports }) }
             { Resolve-ProjectState -Name 'atelier' -Config $bad -Root $root } | Should -Throw $Expected
@@ -290,6 +353,68 @@ Describe 'Mise à jour d''un projet' {
             @{ Label = 'un dossier sans harness'; Name = 'vide'; Expected = '*pas de .copier-answers.harness.yml*' }
         ) {
             { Resolve-ProjectState -Name $Name -Config $config -Root $root } | Should -Throw $Expected
+        }
+    }
+
+    Context 'Projet avec auth' {
+        BeforeAll {
+            function Add-Answer([string] $Dir, [string] $Brick, [string[]] $Lines) {
+                $file = if ($Brick -eq 'react') { Join-Path $Dir 'frontend' '.copier-answers.react.yml' } else { Join-Path $Dir 'backend' '.copier-answers.dotnet.yml' }
+                Add-Content $file ($Lines -join "`n")
+            }
+            function Get-AuthConfig([string] $Name, [hashtable] $Auth) {
+                $archi = @{ frontend = 'react'; backend = 'dotnet'; postgres = $false } + $Auth
+                @{ repos = @(@{ name = $Name; kind = 'app'; status = 'active'; fullPath = (Join-Path $root $Name); theme = 'app'; archi = $archi; ports = @{ front = 5280; back = 5281 } }) }
+            }
+            $secured = New-Project $root 'securise' 5280 -Front -Back
+            Add-Answer $secured 'react' 'has_backend: true', 'api: openapi', 'back_port: 5281', 'auth: oidc', 'google: true'
+            Add-Answer $secured 'dotnet' 'has_frontend: true', 'auth: oidc'
+            $mixed = New-Project $root 'melange' 5290 -Front -Back
+            Add-Answer $mixed 'react' 'auth: oidc', 'google: true'
+            Add-Answer $mixed 'dotnet' 'auth: forward-auth'
+            Add-Answer (New-Project $root 'api-auth' 5300 -Back) 'dotnet' 'auth: oidc'
+        }
+
+        It 'reprend auth et google, depuis <Source>, et les repasse à chaque brique' -ForEach @(
+            @{ Source = 'repos.yaml'; Known = $true }
+            @{ Source = 'disque'; Known = $false }
+        ) {
+            $known = if ($Known) { Get-AuthConfig 'securise' @{ auth = 'oidc'; google = $true } } else { @{ repos = @() } }
+            $state = Resolve-ProjectState -Name 'securise' -Config $known -Root $root
+            $state.Source | Should -Be $Source
+            $state.Archi.Name | Should -Be '.NET + React + auth (oidc, google)'
+            $plan = @(Get-UpdatePlan -State $state)
+            $plan[1].Data | Select-Object -Last 2 | Should -Be @('auth=oidc', 'google=true')
+            $plan[2].Data[-1] | Should -Be 'auth=oidc'
+            Get-UpdateRefusal -Plan $plan | Should -BeNullOrEmpty
+        }
+
+        It 'refuse une entrée de repos.yaml <Label>' -ForEach @(
+            @{ Label = 'sans l''auth des briques'; Auth = @{ auth = 'none' }; Expected = '*pas la même auth : react (auth: oidc), dotnet (auth: oidc), react (google: true)*' }
+            @{ Label = 'sans google'; Auth = @{ auth = 'oidc' }; Expected = '*pas la même auth : react (google: true)*' }
+        ) {
+            { Resolve-ProjectState -Name 'securise' -Config (Get-AuthConfig 'securise' $Auth) -Root $root } | Should -Throw $Expected
+        }
+
+        It 'refuse un projet -Local dont le front et le back n''ont pas la même auth' {
+            { Resolve-ProjectState -Name 'melange' -Config @{ repos = @() } -Root $root } | Should -Throw '*pas la même auth (oidc, forward-auth)*changer une des briques*'
+        }
+
+        It 'donne au front ajouté l''auth du back, et google sur demande' {
+            $state = Resolve-ProjectState -Name 'api-auth' -Config @{ repos = @() } -Root $root
+            (Resolve-AddTarget -State $state -Add react).Archi.Name | Should -Be '.NET + React + auth (oidc)'
+            $target = Resolve-AddTarget -State $state -Add react -Google
+            $target.Archi.Name | Should -Be '.NET + React + auth (oidc, google)'
+            $plan = @(Get-AddPlan -State $state -Target $target -Add react)
+            $plan[1].Data | Select-Object -Last 2 | Should -Be @('auth=oidc', 'google=true')
+            $plan[2].Data[-1] | Should -Be 'auth=oidc'
+        }
+
+        It 'refuse google pour un back sans oidc, et avec -Add dotnet' {
+            $api = Resolve-ProjectState -Name 'essai' -Config $config -Root $root
+            { Resolve-AddTarget -State $api -Add react -Google } | Should -Throw '*google va avec un front et auth: oidc*'
+            $front = Resolve-ProjectState -Name 'vitrine' -Config $config -Root $root
+            { Resolve-AddTarget -State $front -Add dotnet -Google } | Should -Throw '*-Google va avec -Add react*'
         }
     }
 
