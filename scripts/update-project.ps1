@@ -6,10 +6,11 @@
 .DESCRIPTION
     Dans le dossier du projet :
       1. contrôles, avant toute écriture : projet connu (repos.yaml, sinon dossier -Local), archi acceptée,
-         briques de repos.yaml présentes sur le disque, arbre Git propre, outils présents ;
+         briques de repos.yaml présentes sur le disque, même auth
+         dans repos.yaml et dans chaque brique, arbre Git propre, outils présents ;
       2. copier update du harness à la racine (modules déduits de l'archi), puis de template-react dans frontend/
          et de template-dotnet dans backend/, chacun au dernier tag. Les réponses de liaison (has_backend, api,
-         back_port, has_frontend, postgres, db_port) sont repassées par --data depuis archi, theme et ports de
+         back_port, has_frontend, postgres, db_port, auth, google) sont repassées par --data depuis archi, theme et ports de
          repos.yaml, ou, pour un projet -Local, depuis les briques et les ports du disque ;
       3. pnpm install dans frontend/, pour suivre le package.json mis à jour.
 

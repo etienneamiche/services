@@ -22,7 +22,7 @@
     hors des ports de repos.yaml et de ceux des projets -Local présents sur le disque. Aucun port ne se choisit à la main.
 
     Archis disponibles : « React seul », « .NET seul », « .NET + BDD », « .NET + React » et
-    « .NET + React + BDD » (cadrage §3). Les autres sont refusées.
+    « .NET + React + BDD » (cadrage §3). Celles qui ont un back acceptent -Auth. Les autres sont refusées.
     En cas d'échec, le script dit à quelle étape il s'est arrêté et ce qui est déjà fait ;
     il ne supprime rien.
 
@@ -50,11 +50,16 @@
     none (par défaut) ou dotnet ; python est en réserve.
 .PARAMETER Postgres
     Ajoute la base Postgres au back .NET (archis « .NET + BDD » et « .NET + React + BDD ») : Docker est alors requis.
+.PARAMETER Auth
+    none (par défaut), forward-auth (Traefik exige la session Authentik) ou oidc (l'app connecte elle-même l'utilisateur).
+    Avec un back seulement, et se choisit à la création. En local, l'API connecte un utilisateur fictif, sans Authentik.
+.PARAMETER Google
+    Bouton « Se connecter avec Google » de la page de connexion : avec un front et -Auth oidc.
 .PARAMETER Local
     S'arrête avant GitHub et repos.yaml (essais). Le projet reste lançable par launch.ps1 <Name>.
 .PARAMETER Add
     Ajoute une brique, react ou dotnet, au projet existant <Name> (avec dotnet, -Postgres ajoute aussi sa base).
-    Seuls -Theme (avec react) et -Postgres (avec dotnet) l'accompagnent.
+    Seuls -Theme et -Google (avec react), et -Postgres (avec dotnet) l'accompagnent. Un front ajouté reprend l'auth du back.
 
 .EXAMPLE
     ./scripts/new-project.ps1 -Name carnet -Description "Carnet de recettes partagé" -Theme app
@@ -62,6 +67,7 @@
     ./scripts/new-project.ps1 -Name factures-api -Frontend none -Backend dotnet -Description "API des factures"
     ./scripts/new-project.ps1 -Name stock -Frontend none -Backend dotnet -Postgres -Description "Stock de l'atelier"
     ./scripts/new-project.ps1 -Name atelier -Backend dotnet -Postgres -Description "Suivi de l'atelier"
+    ./scripts/new-project.ps1 -Name factures -Backend dotnet -Postgres -Auth oidc -Google -Description "Factures"
     ./scripts/new-project.ps1 -Name carnet -WhatIf
     ./scripts/new-project.ps1 -Name carnet -Add dotnet -Postgres
     ./scripts/new-project.ps1 -Name factures-api -Add react -Theme tech
@@ -75,6 +81,7 @@ param(
     [ValidateSet('none', 'dotnet', 'python')] [string] $Backend = 'none',
     [switch] $Postgres,
     [ValidateSet('none', 'forward-auth', 'oidc')] [string] $Auth = 'none',
+    [switch] $Google,
     [switch] $Local,
     [ValidateSet('react', 'dotnet')] [string] $Add
 )
@@ -117,12 +124,12 @@ function Invoke-Step([string] $Title, [scriptblock] $Action) {
 # --- -Add : une brique de plus dans un projet existant -------------------------------
 if ($Add) {
     $extra = @('Description', 'Frontend', 'Backend', 'Auth', 'Local') | Where-Object { $PSBoundParameters.ContainsKey($_) }
-    if ($extra) { Stop-NewProject "-Add ne prend que -Name, -Theme (avec react) et -Postgres (avec dotnet) : retirer -$($extra -join ', -')." }
+    if ($extra) { Stop-NewProject "-Add ne prend que -Name, -Theme et -Google (avec react), et -Postgres (avec dotnet) : retirer -$($extra -join ', -')." }
     if ($Add -eq 'dotnet' -and $PSBoundParameters.ContainsKey('Theme')) { Stop-NewProject '-Theme va avec -Add react : le thème est celui du front.' }
 
     try {
         $state = Resolve-ProjectState -Name $Name -Config $config -Root $root
-        $target = Resolve-AddTarget -State $state -Add $Add -Postgres:$Postgres
+        $target = Resolve-AddTarget -State $state -Add $Add -Postgres:$Postgres -Google:$Google
     }
     catch { Stop-NewProject $_.Exception.Message }
     $path = $state.Path
@@ -236,10 +243,10 @@ if ($Add) {
 }
 
 # --- 1. Contrôles : rien n'est écrit avant qu'ils passent -----------------------------
-$refusal = Test-ProjectName -Name $Name -Config $config -Root $root -Postgres:$Postgres
+$refusal = Test-ProjectName -Name $Name -Config $config -Root $root -Postgres:$Postgres -Auth:($Auth -ne 'none')
 if ($refusal) { Stop-NewProject $refusal }
 
-try { $archi = Resolve-ProjectArchi -Frontend $Frontend -Backend $Backend -Postgres $Postgres.IsPresent -Auth $Auth }
+try { $archi = Resolve-ProjectArchi -Frontend $Frontend -Backend $Backend -Postgres $Postgres.IsPresent -Auth $Auth -Google $Google.IsPresent }
 catch { Stop-NewProject $_.Exception.Message }
 
 # Un registre des ports en erreur pourrait cacher un port pris : on le corrige avant d'en attribuer un.
@@ -391,6 +398,9 @@ $urls = @(
     if ($ports.Contains('back')) { "API sur http://localhost:$($ports.back), Scalar sur /scalar/" }
 ) -join ', '
 Write-Host "Lancer : ./scripts/launch.ps1 $Name ($urls)$(if ($ports.Contains('front') -and $ports.Contains('back')) { ' ; le front relaie /api vers le back' })"
+if ($archi.Auth -ne 'none') {
+    Write-Host "Auth : en local, l'API connecte un utilisateur fictif (backend/src/*.Api/appsettings.Local.json), sans Authentik."
+}
 if ($ports.Contains('db')) {
     Write-Host "Base : Postgres local sur 127.0.0.1:$($ports.db), lancé et migré par le lanceur (Docker doit tourner) ; scripts/db.ps1 du projet pour la migrer, régénérer le code EF ou la remettre à zéro."
 }
