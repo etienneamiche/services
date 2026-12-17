@@ -154,7 +154,7 @@ Copier ne compose pas plusieurs templates de lui-même. C'est `new-project.ps1` 
     ├── workflows/            → appels aux workflows réutilisables de harness@vX :
     │                           images.yml (images au tag), packages.yml (Renovate),
     │                           checks.yml (contrôles des PR de Renovate)
-    ├── ISSUE_TEMPLATE/       → feature, bug, harness-update, infra
+    ├── ISSUE_TEMPLATE/       → feature, bug
     └── pull_request_template.md
 ```
 
