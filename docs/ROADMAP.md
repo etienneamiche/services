@@ -11,7 +11,7 @@
   3. mise à jour de `cadrage.md` ;
   4. ta validation.
 - **On teste sur du jetable avant le réel.** Un dépôt `harness-sandbox` sert de terrain d'essai jusqu'à la phase 5.
-- **La CI/CD vient à la fin** (phase 10). Avant, tout se vérifie en local, par scripts et par Pester. Seule exception : la CI minimale de la phase 6, qui publie les paquets de `libs` et les images d'une app, pour l'app de test qui clôt H1.
+- **La CI/CD vient à la fin** (phase 10). Avant, tout se vérifie en local, par scripts et par Pester. Seule exception : la CI minimale de la phase 6, qui publie les paquets de `libs` et les images d'une app, pour l'app de test qui clôt H1, et qui propose chaque semaine les mises à jour des paquets.
 - **Les dépendances à la plateforme k3s** (déploiement, `feedback`, `services-map`) sont regroupées en phase 11. Elles attendent **H1**, la plateforme du homelab (voir « Piste homelab » plus bas).
 - **Un dépôt qui devient actif reçoit ses réglages.** Quand un dépôt passe en `status: active` dans `repos.yaml`, on relance `scripts/github-setup.ps1` : labels, Project et, pour `harness`, les templates et `libs`, le ruleset de `main`. Sans cette relance, `main` reste sans protection, et rien ne le signale.
 - **Le harness est gelé pendant les phases 5 et 6** ([harness#86](https://github.com/etienneamiche/harness/issues/86), qui note ses décisions). Il ne change que pour trois raisons :
@@ -265,7 +265,9 @@ Release **v0.3.0**.
 - **Les secrets de dev** : `homelab/secrets/dev/<app>.sops.yaml`, injectés par `launch.ps1` via `sops exec-env`. Les scripts `secret-new.ps1` (valeur générée, jamais affichée, utilisable par un agent) et `secret-set.ps1` (saisie masquée par toi).
 - `setup-workstation.ps1` : SDK .NET 11 et outil `csharp-ls` (pour le plugin `csharp-lsp`). La phase cible .NET 11 : une version STS, supportée aussi longtemps que .NET 10 LTS.
 - `new-project.ps1` : les archis de la phase 6, avec `-Auth` et `-Google`, et l'option `-Add <brique>`, qui ajoute une brique à un projet existant (cadrage §3). `update-project.ps1` met à jour les briques d'un projet ; template-react et template-dotnet v0.4.0 enregistrent leurs réponses de liaison.
-- **Une CI minimale des apps**, avancée de la phase 10. Comme tout fichier commun à la racine d'une app, son workflow vient du harness (cadrage §3). À chaque tag, il construit les images de l'app (front, back, migration) et les pousse, privées, sur GHCR. Il installe les paquets de `libs` depuis npm et nuget.org, sans jeton, et pousse avec le `GITHUB_TOKEN` du workflow (`permissions` : `contents: read` et `packages: write`). Ni tests, ni GitVersion, ni PR dans `homelab` : ils restent en phase 10.
+- **Une CI minimale des apps**, avancée de la phase 10. Comme tout fichier commun à la racine d'une app, son workflow vient du harness (cadrage §3). À chaque tag, il construit les images de l'app (front, back, migration) et les pousse, privées, sur GHCR. Il installe les paquets de `libs` depuis npm et nuget.org, sans jeton, et pousse avec le `GITHUB_TOKEN` du workflow (`permissions` : `contents: read` et `packages: write`). Ni tests, ni GitVersion, ni PR dans `homelab` : ils restent en phase 10. Livrée par le harness v0.7.0 et les Dockerfiles de template-react et template-dotnet v0.6.0.
+- **La mise à jour des paquets npm et NuGet**, avancée elle aussi de la phase 10 : chaque lundi, Renovate ouvre ses PR dans `libs`, les templates et les apps, et les contrôles du dépôt tournent sur chacune (cadrage §8.1). Livrée par le harness v0.7.1.
+- **Les conventions du module `dotnet` du harness** suivent l'ADR 0001 : elles décrivent encore des contrôleurs et des couches, que `template-dotnet` n'a pas.
 
 **Tests et critère de sortie.**
 - Les combinaisons « .NET seul », « .NET + BDD », « .NET + React », « .NET + React + BDD » et « … + auth » sont générées, lancées et passent le doctor. Les fronts avec backend sont générés avec `api: openapi`, et leur client, généré depuis la spécification OpenAPI du back, appelle l'API en local.
@@ -339,7 +341,7 @@ Dans `template-react` : l'option `realtime` (`signalr`), un client SignalR typé
 - GitVersion et le gitflow des apps, avec les images publiées, privées, sur GHCR. La CI complète des apps (build, tests, lint, gitleaks) remplace la CI minimale de la phase 6.
 - Le *playground* sur GitHub Pages. La publication de `libs` sur npm et nuget.org est déjà en place depuis la phase 6.
 - **La CI de `harness`** : génération de chaque archi, build, tests et Pester en `-Deep`.
-- Renovate (preset commun, tous les deux jours, fusion automatique des correctifs et des dépendances de dev).
+- Renovate, en place depuis la phase 6 pour npm et NuGet, s'étend aux images de base, aux actions GitHub et aux charts, et fusionne seul les correctifs et les dépendances de dev quand la CI est verte.
 - **Des runners GitHub Actions auto-hébergés** sur le cluster k3s de la maison, si les 2 000 minutes mensuelles des dépôts privés ne suffisent plus. Leur facturation sur GitHub Free est à revérifier avant de les installer.
 - `/release` complet : la PR de version dans `homelab`.
 
@@ -388,7 +390,7 @@ Le compteur d'étapes de la phase en cours se tient dans `homelab/docs/03-roadma
 - le harness, de type `infra`, est installé, comme dans les autres dépôts. `homelab` est privé et sans protection de branche gratuite : `git-guard` y protège `main`, chaque PR reçoit une revue `auditor`, et **aucun agent ne fusionne** (`merge-pr.ps1` refuse les PR de `homelab`). C'est toi qui fusionnes, à la main ;
 - le **module `infra`** du harness (depuis v0.4.0), installé dans `homelab` par `copier update` : conventions pour Ansible, OpenTofu, les manifestes Kubernetes et SOPS, lint d'Ansible, d'OpenTofu et des manifestes, et la règle `infra-guard`, qui demande l'accord de l'utilisateur, par un code tapé dans le chat, avant une action (`tofu apply`, `ansible-playbook`, `kubectl apply` et `delete`, `helm upgrade`, `argocd app sync`). C'est une garde au mieux, que des détours déclarés contournent (alias, action hors des programmes d'infra par `ssh`, `scp` ou `rsync`).
 
-**Ce que H1 ne livre pas**, parce que `services` le livre : les templates d'application et la CI minimale des apps et de `libs` (phases 5 et 6), la CI complète des apps, GitVersion et Renovate (phase 10), le déploiement d'une app créée par `/start-project` et `services-map` (phase 11). H1 se valide avec deux apps : une app existante, privée, sur le VPN, et l'app de test publique (front, back et base), générée par les templates, puis supprimée : son déploiement, sa base, sa route publique, ses images sur GHCR, son dépôt `demo-stack` et son entrée dans `repos.yaml`.
+**Ce que H1 ne livre pas**, parce que `services` le livre : les templates d'application et la CI minimale des apps et de `libs` (phases 5 et 6), la CI complète des apps, GitVersion et les mises à jour automatiques des images et des charts (phase 10), le déploiement d'une app créée par `/start-project` et `services-map` (phase 11). H1 se valide avec deux apps : une app existante, privée, sur le VPN, et l'app de test publique (front, back et base), générée par les templates, puis supprimée : son déploiement, sa base, sa route publique, ses images sur GHCR, son dépôt `demo-stack` et son entrée dans `repos.yaml`.
 
 ---
 
