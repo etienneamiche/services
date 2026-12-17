@@ -13,11 +13,13 @@ deliverables:
     - { label: "Option auth, avec un utilisateur fictif en local", done: true }
     - { label: "Option api openapi de template-react (client Orval, proxy /api, lancement groupé du harness)", done: true }
     - { label: "Options de template-react avec backend : auth, google", done: true }
-    - { label: "libs : MarbleStudio.Hosting et l'exécutable de migration, publiés par la CI ; release-lib.ps1", done: false }
+    - { label: "libs : MarbleStudio.Hosting et l'exécutable de migration, publiés par la CI ; release-lib.ps1", done: true }
     - { label: "Secrets de dev : sops exec-env par launch.ps1, secret-new.ps1 et secret-set.ps1", done: true }
     - { label: "setup-workstation.ps1 : SDK .NET 11 et csharp-ls", done: true }
     - { label: "new-project.ps1 : archis de la phase 6 et -Add", done: true }
     - { label: "CI minimale des apps : images privées sur GHCR à chaque tag", done: false }
+    - { label: "Mise à jour des paquets npm et NuGet par Renovate, chaque lundi", done: true }
+    - { label: "Conventions dotnet du harness alignées sur l'ADR 0001", done: false }
 
 # Du travail à la production. Une étape est faite quand sa phase est terminée (✅ dans la roadmap),
 # ou quand son skill existe ; sinon en cours (phase en cours) ou à venir.
@@ -36,7 +38,8 @@ deployment:
     - { title: "PR de version dans homelab", detail: "la CI ouvre une PR qui passe version: x.y.z dans homelab (GitHub App en écriture de PR seulement)", phase: 10 }
     - { title: "Mise en production", detail: "tu fusionnes la PR dans homelab (aucun agent ne fusionne), ArgoCD déploie sur le cluster", phase: 11 }
     - { title: "Retour arrière", detail: "revert de la PR dans homelab ; une migration de base ne se défait pas (règle de compatibilité)", phase: 11 }
-    - { title: "Mises à jour des dépendances", detail: "Renovate ouvre des PR (images, paquets, charts), correctifs fusionnés automatiquement", phase: 10 }
+    - { title: "Mises à jour des paquets", detail: "chaque lundi, Renovate ouvre des PR (npm, NuGet), contrôlées puis revues avant fusion", phase: 6 }
+    - { title: "Mises à jour des images et des charts", detail: "Renovate ouvre des PR ; les correctifs sont fusionnés automatiquement", phase: 10 }
 
 # Commandes de terminal courantes. Les skills (/feature…) sont lus dans les SKILL.md.
 commands:

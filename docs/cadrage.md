@@ -23,7 +23,7 @@ Un seul point d'entrée, `services/`, pour **démarrer, intégrer, développer, 
 | `services` | Public | Dépôt racine : harness racine, scripts transverses, `repos.yaml`, ce document. **Aucun détail d'infra** : le harness racine pointe vers `homelab/docs/` | — |
 | `homelab` | **Privé** | Infra as code (Ansible, OpenTofu, clusters, chart générique, secrets SOPS) et **doc homelab** (`docs/`, reprise de `homelab-doc/`) | — |
 | `services-map` | **Privé** | Le portail sur le cluster : page d'infra et liste des services (§12). Remplace `homelab-schema` et Homepage (catalogue n° 4) | GitVersion |
-| `harness` | Public | Template Copier du harness : un cœur commun et des modules par techno. Porte aussi les workflows réutilisables et le preset Renovate | Tags semver sur `main` |
+| `harness` | Public | Template Copier du harness : un cœur commun et des modules par techno. Porte aussi les workflows réutilisables et la configuration commune de Renovate | Tags semver sur `main` |
 | `template-react` · `template-dotnet` · `template-python` | Public | Templates Copier des briques de code | Tags semver sur `main` |
 | `template-game-multi` | Public | Template Copier d'un jeu multijoueur : serveur .NET SignalR (lobby, salles, état côté serveur) + client React (boucle de jeu, canvas) + contrats de messages partagés | Tags semver sur `main` |
 | `libs` | Public | **Monorepo** des bibliothèques communes, publiées sur **nuget.org, npmjs et PyPI**. Contient aussi les thèmes et le *playground* de thèmes (§11) | Un tag par paquet sur `main` |
@@ -151,13 +151,14 @@ Copier ne compose pas plusieurs templates de lui-même. C'est `new-project.ps1` 
 │   └── skills/*/SKILL.md     → les workflows (§7)
 ├── scripts/                  → launch.ps1, test.ps1, lint.ps1, build.ps1
 └── .github/
-    ├── workflows/            → appels aux workflows réutilisables de harness@vX
-    ├── ISSUE_TEMPLATE/       → feature, bug, harness-update, infra
-    ├── pull_request_template.md
-    └── renovate.json         → { "extends": ["github>…/harness"] }
+    ├── workflows/            → appels aux workflows réutilisables de harness@vX :
+    │                           images.yml (images au tag), packages.yml (Renovate),
+    │                           checks.yml (contrôles des PR de Renovate)
+    ├── ISSUE_TEMPLATE/       → feature, bug
+    └── pull_request_template.md
 ```
 
-Une mise à jour du harness ne touche jamais `AGENTS.md`, donc jamais de conflit sur les spécificités du projet. Les workflows réutilisables et le preset Renovate vivent dans `harness` : monter de version le harness fait aussi monter la CI.
+Une mise à jour du harness ne touche jamais `AGENTS.md`, donc jamais de conflit sur les spécificités du projet. Les workflows réutilisables et la configuration de Renovate vivent dans `harness` : monter de version le harness fait aussi monter la CI. Un dépôt qui doit ajuster Renovate ajoute son propre `renovate.json`.
 
 Le **harness racine** de `services/` est généré par le même dépôt `harness`, avec `kind: root`.
 
@@ -317,13 +318,17 @@ Nos hooks cohabitent sans erreur avec le hook global de codegraph et ceux de pon
 ## 8. Mises à jour
 
 ### 8.1 Dépendances
-**Renovate**, avec un preset commun dans `harness` et une planification **tous les deux jours**.
-- **Fusion automatique** quand la CI est verte, pour les correctifs (patch) et les dépendances de dev.
-- **Validation manuelle** pour le reste.
-- Les paquets de `libs` échappent à la planification : leurs mises à jour partent tout de suite.
+**Renovate** met à jour les paquets **npm et NuGet** de `libs`, des templates et des apps, **chaque lundi**. Il tourne dans les GitHub Actions de chaque dépôt (`packages.yml`, posé par le harness), avec le `GITHUB_TOKEN` du workflow : aucun jeton stocké, aucun service tiers n'a accès au dépôt. Il se lance aussi à la main.
+- **Une PR pour les versions mineures et les correctifs, une par version majeure.** Ces PR n'ont pas d'issue : leur message de fusion porte le numéro de la PR.
+- **Un délai de trois jours** après la parution d'une version, sauf pour les paquets de `libs`.
+- **Les contrôles du dépôt tournent sur chaque PR** (`checks.yml`), et leur résultat s'affiche dessus, au statut `checks`.
+- **Aucune fusion automatique** : chaque PR passe par la revue `auditor` et ta validation.
+- **Un réglage par dépôt, à faire à la main** : « Allow GitHub Actions to create and approve pull requests », dans ses réglages Actions. Sans lui, le workflow échoue dès qu'il a une PR à ouvrir.
+
+Les images de base, les actions GitHub, les charts et la fusion automatique des correctifs arrivent en phase 10. D'ici là, la version du migrateur commun se monte à la main dans chaque app (`backend/compose.yaml` et `backend/Dockerfile.migrations`).
 
 ### 8.2 Un correctif à répercuter sur tous les projets
-- **Le bug est dans `libs`** : correctif, puis publication. Renovate ouvre la PR dans chaque projet qui l'utilise.
+- **Le bug est dans `libs`** : correctif, puis publication. Renovate ouvre la PR dans chaque projet qui l'utilise, au passage du lundi ou à la demande.
 - **Le bug est dans un fichier venu d'un template** : circuit du §8.3.
 - **Le bug est dans une lib tierce** : `audit.ps1 -Package <nom>` liste les dépôts concernés et crée une issue `bug` dans chacun.
 
