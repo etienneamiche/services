@@ -6,20 +6,14 @@
 # Livrables de la phase en cours. Chacun est « fait » si son skill existe (harness ou racine),
 # si son dépôt est actif dans repos.yaml, si son tag existe, ou si done: true.
 deliverables:
-  phase: 6
+  phase: 7
   items:
-    - { label: "template-dotnet (minimal APIs en tranches verticales, test d'architecture NetArchTest)", done: true }
-    - { label: "Option postgres (Docker en local, migrateur commun, db.ps1)", done: true }
-    - { label: "Option auth, avec un utilisateur fictif en local", done: true }
-    - { label: "Option api openapi de template-react (client Orval, proxy /api, lancement groupé du harness)", done: true }
-    - { label: "Options de template-react avec backend : auth, google", done: true }
-    - { label: "libs : MarbleStudio.Hosting et l'exécutable de migration, publiés par la CI ; release-lib.ps1", done: true }
-    - { label: "Secrets de dev : sops exec-env par launch.ps1, secret-new.ps1 et secret-set.ps1", done: true }
-    - { label: "setup-workstation.ps1 : SDK .NET 11 et csharp-ls", done: true }
-    - { label: "new-project.ps1 : archis de la phase 6 et -Add", done: true }
-    - { label: "CI minimale des apps : images privées sur GHCR à chaque tag", done: false }
-    - { label: "Mise à jour des paquets npm et NuGet par Renovate, chaque lundi", done: true }
-    - { label: "Conventions dotnet du harness alignées sur l'ADR 0001", done: false }
+    - { label: "template-game-multi : serveur SignalR qui fait autorité, règles en fonctions pures", done: false }
+    - { label: "Salles : une file par salle, codes courts, reconnexion", done: false }
+    - { label: "Joueurs invités, et connexion Authentik en option", done: false }
+    - { label: "Sauvegardes de partie versionnées (option postgres)", done: false }
+    - { label: "Client React (DOM + CSS), contrats générés depuis le C#", done: false }
+    - { label: "Option realtime de template-react : client SignalR typé", done: false }
 
 # Du travail à la production. Une étape est faite quand sa phase est terminée (✅ dans la roadmap),
 # ou quand son skill existe ; sinon en cours (phase en cours) ou à venir.

@@ -248,7 +248,10 @@ if ($Role -eq 'admin') {
             age-keygen -o $ageKey 2>$null
         }
     }
-    if (Test-Path $ageKey) {
+    if ((Test-Path $ageKey) -and -not (Get-Command age-keygen -ErrorAction SilentlyContinue)) {
+        Add-Result 'clé age' 'WARN' 'présente, mais age-keygen manque : clé publique illisible (installer age)'
+    }
+    elseif (Test-Path $ageKey) {
         $publicKey = age-keygen -y $ageKey
         Add-Result 'clé age' 'OK' "publique : $publicKey (→ add-workstation-key.ps1)"
     }
