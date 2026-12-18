@@ -30,7 +30,7 @@
 | 3 ✅ | Conventions de code | 2 |
 | 4 ✅ | Process de travail : issues, Project, skills | 2, 3 |
 | 5 ✅ | `template-react`, `libs/ui`, thèmes, *playground* | 4 |
-| 6 | `template-dotnet`, secrets de dev | 5 |
+| 6 ✅ | `template-dotnet`, secrets de dev | 5 |
 | 7 | `template-game-multi` | 6 |
 | 8 | Mises à jour et propagation | 6 |
 | 9 | Harness racine, architecte, `/start-project`, `/evolve`, `/integrate` | 8 |
@@ -255,7 +255,7 @@ Release **v0.3.0**.
 
 ---
 
-## Phase 6 — .NET et secrets de dev
+## Phase 6 — .NET et secrets de dev ✅
 
 **Livrables**
 - `template-dotnet` : minimal APIs en tranches verticales (ADR 0001), test d'architecture NetArchTest.
@@ -267,7 +267,7 @@ Release **v0.3.0**.
 - `new-project.ps1` : les archis de la phase 6, avec `-Auth` et `-Google`, et l'option `-Add <brique>`, qui ajoute une brique à un projet existant (cadrage §3). `update-project.ps1` met à jour les briques d'un projet ; template-react et template-dotnet v0.4.0 enregistrent leurs réponses de liaison.
 - **Une CI minimale des apps**, avancée de la phase 10. Comme tout fichier commun à la racine d'une app, son workflow vient du harness (cadrage §3). À chaque tag, il construit les images de l'app (front, back, migration) et les pousse, privées, sur GHCR. Il installe les paquets de `libs` depuis npm et nuget.org, sans jeton, et pousse avec le `GITHUB_TOKEN` du workflow (`permissions` : `contents: read` et `packages: write`). Ni tests, ni GitVersion, ni PR dans `homelab` : ils restent en phase 10. Livrée par le harness v0.7.0 et les Dockerfiles de template-react et template-dotnet v0.6.0.
 - **La mise à jour des paquets npm et NuGet**, avancée elle aussi de la phase 10 : chaque lundi, Renovate ouvre ses PR dans `libs`, les templates et les apps, et les contrôles du dépôt tournent sur chacune (cadrage §8.1). Livrée par le harness v0.7.1.
-- **Les conventions du module `dotnet` du harness, à réécrire selon l'ADR 0001** : elles décrivent encore des contrôleurs et des couches, que `template-dotnet` n'a pas.
+- **Les conventions du module `dotnet` du harness selon l'ADR 0001** : des minimal APIs en tranches verticales, comme `template-dotnet`. Livrées par le harness v0.7.2.
 
 **Tests et critère de sortie.**
 - Les combinaisons « .NET seul », « .NET + BDD », « .NET + React », « .NET + React + BDD » et « … + auth » sont générées, lancées et passent le doctor. Les fronts avec backend sont générés avec `api: openapi`, et leur client, généré depuis la spécification OpenAPI du back, appelle l'API en local.
@@ -277,6 +277,26 @@ Release **v0.3.0**.
 - Un agent crée un secret par `secret-new.ps1` sans que sa valeur apparaisse dans la conversation.
 - Un tag de chaque paquet de `libs` le publie sur son registre par la CI, et l'image de migration sur GHCR se tire sans jeton.
 - **L'app de test de H1** (React + .NET + Postgres, dépôt privé) est générée par les templates : `demo-stack`, créée en « React seul » en phase 5, reçoit le back et la base par `new-project.ps1 -Add`, et un tag pousse ses images privées sur GHCR, construites avec les paquets de `libs` publiés sur npm et nuget.org.
+
+**Bilan (2026-12-18)**
+- **`libs`** : `MarbleStudio.Hosting` [0.4.1](https://github.com/etienneamiche/libs/pull/36) (logs, OpenTelemetry, Problem Details, sondes, validation, `ServiceResult<T>`, authentification `forward-auth`, `oidc` et `local`, permissions, impersonation) et le migrateur commun 0.1.0, dont l'image se tire sans jeton. `@marblestudio/ui` [0.1.1](https://github.com/etienneamiche/libs/pull/43) est la première version de `ui` publiée par la CI. Les trois paquets partent maintenant d'un tag, sans jeton stocké ; npm attend en plus l'approbation du mainteneur.
+- **`template-dotnet` [v0.6.1](https://github.com/etienneamiche/template-dotnet/releases/tag/v0.6.1)** et **`template-react` [v0.6.1](https://github.com/etienneamiche/template-react/releases/tag/v0.6.1)** : les options `postgres`, `auth`, `api: openapi` et `google`, et les Dockerfiles de leurs images.
+- **Harness, de v0.6.1 à [v0.7.2](https://github.com/etienneamiche/harness/releases/tag/v0.7.2)** : le lancement groupé du front, du back et de la base, les secrets de dev par `sops exec-env`, `scripts/db.ps1`, la publication des paquets de `libs`, les images des apps à chaque tag, les mises à jour de paquets chaque lundi, et les conventions `dotnet` réécrites selon l'ADR 0001.
+- **Dans `services`** : `secret-new.ps1` et `secret-set.ps1` ([services#49](https://github.com/etienneamiche/services/pull/49)), les archis de la phase, en dix combinaisons essayées en réel ([services#65](https://github.com/etienneamiche/services/pull/65)), `new-project.ps1 -Add` et `update-project.ps1`.
+- **Critère de sortie** : `demo-stack` a reçu le back et la base par `-Add`, et son tag v0.1.0 a poussé ses trois images privées sur GHCR. Le doctor de l'écosystème ne relève aucun échec dans les dépôts. Ses avertissements : le harness en retard d'une version ou plus (`homelab`, `project-ideas`, `harness-sandbox`, `libs` et les deux templates) et l'index codegraph absent de cinq d'entre eux.
+- **Réserves** :
+  - les secrets de dev ont été essayés de bout en bout dans une racine jetable, jamais avec un vrai secret de `homelab` ;
+  - la vraie connexion par Authentik et par Google attend la phase 11 ;
+  - le passage du lundi de Renovate n'a pas encore tourné sur son horaire (premier le 2026-12-21) : ses PR ont été éprouvées par des lancements à la main ;
+  - GHCR refuse le premier envoi d'un nouveau paquet : il a fallu relancer trois fois les images de `demo-stack`. Le workflow du harness doit réessayer ;
+  - pnpm 12 attend, dans `libs` et `template-react` ensemble ;
+  - les conventions annoncent `scripts/test.ps1`, `lint.ps1` et `build.ps1`, que le harness ne livre pas. À trancher avec le tri des issues `harness-update` ([#68](https://github.com/etienneamiche/services/issues/68)) ;
+  - `age` manque sur le poste principal. Le doctor s'arrêtait net sur ce cas au lieu de le signaler : c'est corrigé.
+- **Leçons** :
+  - un test vert sous Windows ne prouve rien sous Linux : Hosting 0.4.0 n'a jamais été publiée, à cause d'un avertissement que l'hôte n'écrit que sous Linux ;
+  - en gitflow, le bouton de fusion de GitHub squashe par défaut, et `develop` perd alors le tag de la release. Les PR de release et de report passent par `merge-pr.ps1 -Strategy merge` ;
+  - la suite complète du harness (40 minutes) ne se lance que si un hook, une règle ou une question de Copier change ; les corrections de texte se groupent, avec un seul audit de suivi ;
+  - Copier rend une question cachée (`when: false`) avec sa valeur par défaut dans les deux versions de sa fusion : une réponse de liaison doit être enregistrée.
 
 ---
 
