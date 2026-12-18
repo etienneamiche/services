@@ -31,11 +31,13 @@
 | 4 ✅ | Process de travail : issues, Project, skills | 2, 3 |
 | 5 ✅ | `template-react`, `libs/ui`, thèmes, *playground* | 4 |
 | 6 ✅ | `template-dotnet`, secrets de dev | 5 |
-| 7 | `template-game-multi` | 6 |
 | 8 | Mises à jour et propagation | 6 |
 | 9 | Harness racine, architecte, `/start-project`, `/evolve`, `/integrate` | 8 |
 | 10 | CI/CD | 9 |
 | 11 | Ce qui dépend de la plateforme k3s | 10 + H1 |
+| 12 | Jeu multijoueur : `template-game-multi` | 11 |
+
+> **Décision du 2026-12-18.** Le jeu multijoueur, d'abord prévu en phase 7, passe en dernier : il attend un système éprouvé et une première app exposée. Après la phase 6 vient donc la phase 8, et les autres numéros ne changent pas.
 
 > **Révision du 2026-12-02.** Les dépôts et les images des apps deviennent **privés** (cadrage §1 et §2). La phase 6 livre une **CI minimale**, avancée de la phase 10, pour que l'app de test de H1 soit une vraie app générée : `libs` publie ses paquets sur npm et nuget.org, avancés eux aussi de la phase 10, et chaque app pousse ses images sur GHCR. La phase 10 ajoute des **runners auto-hébergés** sur le cluster. Le backend reste en **.NET** ; Rust est en réserve. Python y passe le 2026-12-07, faute d'usage (« En réserve »).
 
@@ -247,7 +249,7 @@ Release **v0.3.0**.
   - le projet généré n'a ni `scripts/test.ps1` ni `scripts/lint.ps1`, que les conventions annoncent : `/ship` a donné les commandes `pnpm` à la place. Ces fichiers communs arrivent avec ceux de la phase 6 ;
   - le premier commit de `/ship` a été refusé par `git-guard` : `git-ops` avait créé le fichier du message dans la même commande que le commit, et le hook, qui lit ce fichier avant l'exécution, l'a trouvé vide. Le commit est passé en deux appels ;
   - le sélecteur de palette et de mode est reporté ([#34](https://github.com/etienneamiche/services/issues/34)) ;
-  - `template-react` n'a que `api: none` et `auth: none` : `api: openapi`, `auth` (`forward-auth`, `oidc`) et `google` passent en phase 6, avec le premier backend ; `realtime` (SignalR) passe en phase 7, avec le serveur du jeu multijoueur.
+  - `template-react` n'a que `api: none` et `auth: none` : `api: openapi`, `auth` (`forward-auth`, `oidc`) et `google` passent en phase 6, avec le premier backend ; `realtime` (SignalR) passe en phase 12, avec le serveur du jeu multijoueur.
 - **Leçons** :
   - Claude Code a désormais un `/ship` intégré, qui masque celui du harness. `"skillOverrides": { "ship-local": "off" }` dans `~/.claude/settings.json` le désactive, sans toucher à `/steward` ; un nouveau poste doit le recevoir ;
   - Biome 2.6 formate aussi le YAML, et Copier écrit entre guillemets simples un `_commit` fait de chiffres : le fichier de réponses de Copier est exclu du format ([template-react#4](https://github.com/etienneamiche/template-react/pull/4)) ;
@@ -297,24 +299,6 @@ Release **v0.3.0**.
   - en gitflow, le bouton de fusion de GitHub squashe par défaut, et `develop` perd alors le tag de la release. Les PR de release et de report passent par `merge-pr.ps1 -Strategy merge` ;
   - la suite complète du harness (40 minutes) ne se lance que si un hook, une règle ou une question de Copier change ; les corrections de texte se groupent, avec un seul audit de suivi ;
   - Copier rend une question cachée (`when: false`) avec sa valeur par défaut dans les deux versions de sa fusion : une réponse de liaison doit être enregistrée.
-
----
-
-## Phase 7 — Jeu multijoueur
-
-**Livrables.** `template-game-multi`, selon le module `game` :
-- serveur SignalR qui fait autorité, avec les règles en fonctions pures (`Apply`) ;
-- salles avec une file par salle, des codes courts et la reconnexion ;
-- joueurs invités, et connexion Authentik en option ;
-- sauvegardes de partie versionnées (option `postgres`) ;
-- client React avec rendu DOM + CSS, et contrats générés depuis le C#.
-
-Dans `template-react` : l'option `realtime` (`signalr`), un client SignalR typé, pour les apps comme pour le jeu.
-
-**Critère de sortie.**
-- Deux navigateurs jouent ensemble en local.
-- Une partie survit à un redémarrage du serveur grâce à sa sauvegarde.
-- Le projet passe le doctor.
 
 ---
 
@@ -386,6 +370,26 @@ Dans `template-react` : l'option `realtime` (`signalr`), un client SignalR typé
 - Un projet démarré par `/start-project` tourne sur le cluster.
 - Un signalement envoyé depuis cette app crée une issue expurgée sur son dépôt.
 - Une app générée avec `auth: oidc` et `google` connecte un utilisateur par Google, via Authentik sur le cluster.
+
+---
+
+## Phase 12 — Jeu multijoueur
+
+*Attend que le système soit éprouvé et qu'une première app soit exposée : fin de la phase 11 et de H1.*
+
+**Livrables.** `template-game-multi`, selon le module `game` :
+- serveur SignalR qui fait autorité, avec les règles en fonctions pures (`Apply`) ;
+- salles avec une file par salle, des codes courts et la reconnexion ;
+- joueurs invités, et connexion Authentik en option ;
+- sauvegardes de partie versionnées (option `postgres`) ;
+- client React avec rendu DOM + CSS, et contrats générés depuis le C#.
+
+Dans `template-react` : l'option `realtime` (`signalr`), un client SignalR typé, pour les apps comme pour le jeu.
+
+**Critère de sortie.**
+- Deux navigateurs jouent ensemble en local.
+- Une partie survit à un redémarrage du serveur grâce à sa sauvegarde.
+- Le projet passe le doctor.
 
 ---
 
