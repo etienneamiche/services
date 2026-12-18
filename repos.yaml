@@ -56,7 +56,7 @@ repos:
   - name: template-game-multi
     kind: template
     visibility: public
-    status: planned        # phase 7
+    status: planned        # phase 12
 
   - name: feedback
     kind: app

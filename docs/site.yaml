@@ -6,14 +6,14 @@
 # Livrables de la phase en cours. Chacun est « fait » si son skill existe (harness ou racine),
 # si son dépôt est actif dans repos.yaml, si son tag existe, ou si done: true.
 deliverables:
-  phase: 7
+  phase: 8
   items:
-    - { label: "template-game-multi : serveur SignalR qui fait autorité, règles en fonctions pures", done: false }
-    - { label: "Salles : une file par salle, codes courts, reconnexion", done: false }
-    - { label: "Joueurs invités, et connexion Authentik en option", done: false }
-    - { label: "Sauvegardes de partie versionnées (option postgres)", done: false }
-    - { label: "Client React (DOM + CSS), contrats générés depuis le C#", done: false }
-    - { label: "Option realtime de template-react : client SignalR typé", done: false }
+    - { label: "harness-status.ps1 : les versions du harness et des templates dans chaque dépôt", path: scripts/harness-status.ps1 }
+    - { label: "harness-sync.ps1 : une PR de mise à jour du harness par dépôt", path: scripts/harness-sync.ps1 }
+    - { label: "template-sync.ps1 : une PR de mise à jour des templates par dépôt", path: scripts/template-sync.ps1 }
+    - { label: "_migrations de Copier", done: false }
+    - { label: "/upstream et le hook structural-watch", done: false }
+    - { label: "audit.ps1", path: scripts/audit.ps1 }
 
 # Du travail à la production. Une étape est faite quand sa phase est terminée (✅ dans la roadmap),
 # ou quand son skill existe ; sinon en cours (phase en cours) ou à venir.
