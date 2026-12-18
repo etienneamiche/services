@@ -19,7 +19,7 @@
   - une garde qui laisse passer une erreur ou bloque à tort ;
   - un manque qui bloque le travail sur une vraie app ou sur la piste homelab (le module `infra` pour H1, par exemple).
 
-  Le reste (confort, nouveaux skills, refontes, coûts, dont les pistes reportées de harness#86) se note dans une issue `harness-update` du dépôt `harness`, sans être corrigé sur-le-champ. Ces issues se trient à la sortie de la phase 6.
+  Le reste (confort, nouveaux skills, refontes, coûts, dont les pistes reportées de harness#86) se note dans une issue `harness-update` du dépôt `harness`, sans être corrigé sur-le-champ. Ces issues se trient à la sortie de la phase 6 ([#68](https://github.com/etienneamiche/services/issues/68)) ; le gel tient jusqu'à ce tri.
 - **La page d'état suit les sources.** `scripts/build-site.ps1` génère `site/index.html`, non versionné, à chaque `pull-all.ps1`, à partir de la roadmap, des dépôts, des skills, des scripts et de la doc. Une évolution qui ajoute une commande de terminal, un livrable de la phase en cours ou une étape de déploiement met à jour `docs/site.yaml`, comme la doc. Ce que le script signale « à compléter » se corrige dans les sources.
 
 | Phase | Thème | Dépend de |
@@ -283,12 +283,12 @@ Release **v0.3.0**.
 - **`template-dotnet` [v0.6.1](https://github.com/etienneamiche/template-dotnet/releases/tag/v0.6.1)** et **`template-react` [v0.6.1](https://github.com/etienneamiche/template-react/releases/tag/v0.6.1)** : les options `postgres`, `auth`, `api: openapi` et `google`, et les Dockerfiles de leurs images.
 - **Harness, de v0.6.1 à [v0.7.2](https://github.com/etienneamiche/harness/releases/tag/v0.7.2)** : le lancement groupé du front, du back et de la base, les secrets de dev par `sops exec-env`, `scripts/db.ps1`, la publication des paquets de `libs`, les images des apps à chaque tag, les mises à jour de paquets chaque lundi, et les conventions `dotnet` réécrites selon l'ADR 0001.
 - **Dans `services`** : `secret-new.ps1` et `secret-set.ps1` ([services#49](https://github.com/etienneamiche/services/pull/49)), les archis de la phase, en dix combinaisons essayées en réel ([services#65](https://github.com/etienneamiche/services/pull/65)), `new-project.ps1 -Add` et `update-project.ps1`.
-- **Critère de sortie** : `demo-stack` a reçu le back et la base par `-Add`, et son tag v0.1.0 a poussé ses trois images privées sur GHCR. Le doctor de l'écosystème ne relève aucun échec dans les dépôts. Ses avertissements : le harness en retard d'une version ou plus (`homelab`, `project-ideas`, `harness-sandbox`, `libs` et les deux templates) et l'index codegraph absent de cinq d'entre eux.
+- **Critère de sortie** : `demo-stack` a reçu le back et la base par `-Add`, et son tag v0.1.0 a poussé ses trois images privées sur GHCR. `analyzers.globalconfig` tourne sur du vrai code : `template-dotnet` le branche sur chaque projet, avertissements traités en erreurs, et le back de `demo-stack` se construit sans aucun ; la réserve de la phase 3 est levée. Un secret créé par `secret-new.ps1` puis injecté par `launch.ps1` n'a été ni affiché, ni écrit en clair sur le disque (essai dans une racine jetable, [services#49](https://github.com/etienneamiche/services/pull/49)). Le doctor de l'écosystème ne relève aucun échec dans les dépôts. Ses avertissements : le harness en retard d'une version ou plus (`homelab`, `project-ideas`, `harness-sandbox`, `libs` et les deux templates) et l'index codegraph absent de cinq d'entre eux.
 - **Réserves** :
   - les secrets de dev ont été essayés de bout en bout dans une racine jetable, jamais avec un vrai secret de `homelab` ;
   - la vraie connexion par Authentik et par Google attend la phase 11 ;
   - le passage du lundi de Renovate n'a pas encore tourné sur son horaire (premier le 2026-12-21) : ses PR ont été éprouvées par des lancements à la main ;
-  - GHCR refuse le premier envoi d'un nouveau paquet : il a fallu relancer trois fois les images de `demo-stack`. Le workflow du harness doit réessayer ;
+  - GHCR refuse le premier envoi d'un nouveau paquet : il a fallu relancer trois fois les images de `demo-stack`. À corriger dans le workflow du harness avant la prochaine app ;
   - pnpm 12 attend, dans `libs` et `template-react` ensemble ;
   - les conventions annoncent `scripts/test.ps1`, `lint.ps1` et `build.ps1`, que le harness ne livre pas. À trancher avec le tri des issues `harness-update` ([#68](https://github.com/etienneamiche/services/issues/68)) ;
   - `age` manque sur le poste principal. Le doctor s'arrêtait net sur ce cas au lieu de le signaler : c'est corrigé.
@@ -404,7 +404,7 @@ L'infra a sa propre roadmap, dans `homelab/docs/03-roadmap.md` (dépôt privé).
 
 Le compteur d'étapes de la phase en cours se tient dans `homelab/docs/03-roadmap.md` : ses étapes sont la première liste numérotée de la section de la phase, et une étape faite commence par ✅. La page d'état le lit, et signale un écart avec celui de ce tableau. Elle compte une machine comme construite quand le titre en gras d'une étape faite la nomme entre accents graves.
 
-**Ordre retenu (2026-12-02).** La phase 4 est terminée, et H1 a commencé. Ses étapes 4 à 10 (la plateforme, puis l'app privée) et les phases 5 et 6 avancent chacune sur leur piste. L'étape 11, l'app de test publique, attend la phase 6 et clôt H1.
+**Ordre retenu (2026-12-02).** La phase 4 est terminée, et H1 a commencé. Ses étapes 4 à 10 (la plateforme, puis l'app privée) et les phases 5 et 6 avancent chacune sur leur piste. L'étape 11, l'app de test publique, clôt H1 ; la phase 6, qu'elle attendait, est terminée.
 
 **Dans `homelab` :**
 - le harness, de type `infra`, est installé, comme dans les autres dépôts. `homelab` est privé et sans protection de branche gratuite : `git-guard` y protège `main`, chaque PR reçoit une revue `auditor`, et **aucun agent ne fusionne** (`merge-pr.ps1` refuse les PR de `homelab`). C'est toi qui fusionnes, à la main ;
