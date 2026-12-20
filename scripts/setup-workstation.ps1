@@ -55,7 +55,7 @@ $tools = @(
     @{ Name = 'codegraph'; Cmd = 'codegraph'; Min = '1.6';   Roles = 'dev', 'admin'; Source = 'manual:irm https://raw.githubusercontent.com/colbymchenry/codegraph/main/install.ps1 | iex' }
     @{ Name = 'claude';    Cmd = 'claude';    Min = '2.1';   Roles = 'dev', 'admin'; Source = 'manual:irm https://claude.ai/install.ps1 | iex' }
     @{ Name = 'sops';      Cmd = 'sops';      Min = '3.9';   Roles = 'admin';        Source = 'winget:SecretsOPerationS.SOPS' }
-    @{ Name = 'age';       Cmd = 'age';       Min = '1.2';   Roles = 'admin';        Source = 'winget:FiloSottile.age' }
+    @{ Name = 'age';       Cmd = 'age';       Min = '1.3';   Roles = 'admin';        Source = 'winget:FiloSottile.age' }
     @{ Name = 'kubectl';   Cmd = 'kubectl';   Min = '1.30';  Roles = 'admin';        Source = 'winget:Kubernetes.kubectl'; Args = @('version', '--client') }
     @{ Name = 'tofu';      Cmd = 'tofu';      Min = '1.8';   Roles = 'admin';        Source = 'winget:OpenTofu.Tofu' }
     # Lint d'infra en fin de tour (module infra du harness) ; ansible-lint vit dans WSL (section 4).
@@ -245,7 +245,9 @@ if ($Role -eq 'admin') {
     if (-not (Test-Path $ageKey) -and -not $Check -and (Get-Command age-keygen -ErrorAction SilentlyContinue)) {
         if ($PSCmdlet.ShouldProcess($ageKey, 'age-keygen')) {
             New-Item -ItemType Directory -Force (Split-Path $ageKey) | Out-Null
-            age-keygen -o $ageKey 2>$null
+            # Clé classique : age 1.4 crée par défaut une clé post-quantique, qu'age refuse de mêler
+            # aux clés classiques des autres postes. L'option existe depuis age 1.3.
+            age-keygen -pq=false -o $ageKey 2>$null
         }
     }
     if ((Test-Path $ageKey) -and -not (Get-Command age-keygen -ErrorAction SilentlyContinue)) {
@@ -253,7 +255,8 @@ if ($Role -eq 'admin') {
     }
     elseif (Test-Path $ageKey) {
         $publicKey = age-keygen -y $ageKey
-        Add-Result 'clé age' 'OK' "publique : $publicKey (→ add-workstation-key.ps1)"
+        if ($publicKey -match '^age1[0-9a-z]{58}$') { Add-Result 'clé age' 'OK' "publique : $publicKey (→ add-workstation-key.ps1)" }
+        else { Add-Result 'clé age' 'FAIL' 'pas une clé classique, incompatible avec celles des autres postes (voir STARTUP.md §8)' }
     }
     else {
         Add-Result 'clé age' 'FAIL' "absente : $ageKey"
