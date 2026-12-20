@@ -1365,7 +1365,7 @@ Describe 'Set-DevSecret avec le vrai sops' -Skip:(-not ((Get-Command sops -Error
         $h = Join-Path $root 'homelab'
         New-Item -ItemType Directory -Force $h | Out-Null
         $key = Join-Path $root 'test-age.txt'
-        $recipient = ((age-keygen -o $key 2>&1 | Out-String) -split '\s+' | Where-Object { $_ -like 'age1*' } | Select-Object -First 1)
+        $recipient = ((age-keygen -pq=false -o $key 2>&1 | Out-String) -split '\s+' | Where-Object { $_ -like 'age1*' } | Select-Object -First 1)
         $recipient | Should -Match '^age1[0-9a-z]{58}$'
         Set-Content (Join-Path $h '.sops.yaml') "creation_rules:`n  - path_regex: secrets[/\\].*\.sops\.ya?ml$`n    key_groups:`n      - age:`n          - $recipient"
         $before = $env:SOPS_AGE_KEY_FILE

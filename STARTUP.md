@@ -109,6 +109,8 @@ Le script clone ce qui manque et met à jour le reste par `pull --ff-only`. Il n
 
 `setup-workstation.ps1 -Role admin` génère une **clé age propre à ce poste**, dans `%APPDATA%\sops\age\keys.txt`, et affiche sa clé publique.
 
+- **La clé est classique** (`age1…`, 62 caractères), comme celles des autres postes et des clusters. Depuis la version 1.4, `age-keygen` crée par défaut une clé post-quantique (`age1pq1…`), qu'`age` refuse de mêler à des clés classiques : pour en créer une à la main, toujours passer `-pq=false`.
+- Si le script signale une clé incompatible, et qu'**aucun secret n'est chiffré pour elle**, renommer `keys.txt`, puis relancer le script : il en crée une autre.
 - **La clé privée ne quitte jamais le poste**, sauf pour sa copie de secours. Elle ne se commite pas, ne s'envoie pas, ne se colle dans aucune conversation.
 - **Copie de secours hors ligne, obligatoire sur le premier poste admin** : si toutes les clés sont perdues, tous les secrets le sont aussi. Ouvre `%APPDATA%\sops\age\keys.txt` toi-même, et range son contenu :
   - dans ton gestionnaire de mots de passe ;
