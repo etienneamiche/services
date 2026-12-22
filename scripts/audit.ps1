@@ -10,7 +10,7 @@
       - publication : commits arrivés depuis la dernière version (dans libs, paquet par paquet) ;
       - PR          : PR ouvertes, et celles qui ne sont liées à aucune issue (hors Renovate) ;
       - commits     : messages hors convention depuis la dernière version, ou les derniers sans tag (30 au plus ; pas dans
-                      project-ideas).
+                      project-ideas ; dans libs, depuis le dernier tag, tous paquets confondus).
 
     Avec -Package, liste plutôt les dépôts qui déclarent un paquet npm ou NuGet, et la version demandée.
 
@@ -93,7 +93,10 @@ $refs = @{}
 foreach ($repo in $read) { $refs[$repo.name] = "origin/$($heads[$repo.name])" }
 $versions = @(Get-BrickVersions -Config @{ repos = $read } -Refs $refs)
 foreach ($repo in $read) {
-    foreach ($row in Get-RepoAudit -Slug "$($config.owner)/$($repo.name)" -Path $repo.fullPath -Branch $heads[$repo.name] -Kind $repo.kind -Versions @($versions | Where-Object Depot -eq $repo.name)) { $rows.Add($row) }
+    $mine = @($versions | Where-Object Depot -eq $repo.name)
+    # Une erreur imprévue dans un dépôt ne coûte pas l'examen des autres.
+    try { Get-RepoAudit -Slug "$($config.owner)/$($repo.name)" -Path $repo.fullPath -Branch $heads[$repo.name] -Kind $repo.kind -Versions $mine | ForEach-Object { $rows.Add($_) } }
+    catch { Add-Row $repo.name 'examen' 'FAIL' "interrompu : $($_.Exception.Message)" }
 }
 $rows | Format-Table Depot, Controle, Etat, Detail -AutoSize -Wrap | Out-Host
 $warn = @($rows | Where-Object Etat -eq 'WARN').Count

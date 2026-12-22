@@ -871,10 +871,20 @@ Describe 'Get-RepoAudit et Open-PackageIssue' {
         git -C $repo add -A; git -C $repo commit -q -m 'feat: b (#2)'; git -C $repo update-ref refs/remotes/origin/main main
         Get-Line (Get-RepoAudit -Slug 'o/libs' -Path $repo -Branch main) 'publication' | Should -Be 'INFO hosting : jamais publié / INFO ui : 1 commit(s) depuis ui-v0.1.0'
     }
+    It 'met un release.json malformé en échec, et finit l''examen : <Release>' -ForEach @(
+        @{ Release = '{ "packages": '; Expected = 'FAIL release.json illisible*' }
+        @{ Release = '{ "autre": 1 }'; Expected = 'FAIL release.json illisible*' }
+        @{ Release = '{ "packages": ["ui"] }'; Expected = 'FAIL release.json illisible*' }
+        @{ Release = '{ "packages": { "ui": { "registry": "npm" } } }'; Expected = 'FAIL ui : sans « path »*' }
+    ) {
+        $rows = & { $ErrorActionPreference = 'Stop'; Get-RepoAudit -Slug 'o/libs' -Path (New-AuditRepo 'feat: a (#1)' $null @() $Release) -Branch main }
+        Get-Line $rows 'publication' | Should -BeLike $Expected
+        $rows.Controle | Should -Contain 'commits'
+    }
     It 'met une version inconnue en échec, à côté des retards' {
         $versions = [pscustomobject]@{ Brique = 'harness'; Installee = 'v0.7.0'; Derniere = 'v0.8.0'; Etat = 'retard mineur' }, [pscustomobject]@{ Brique = 'react'; Installee = 'v0.6.1'; Derniere = $null; Etat = 'inconnu' }
         Get-Line (Get-RepoAudit -Slug 'o/r' -Path (New-AuditRepo 'feat: a (#1)') -Branch main -Versions $versions) 'versions' |
-            Should -Be 'FAIL version inconnue, installée ou publiée : react / WARN harness v0.7.0 : retard mineur (v0.8.0)'
+            Should -BeLike 'FAIL react : version inconnue*.copier-answers.react.yml* / WARN harness v0.7.0 : retard mineur (v0.8.0)'
     }
     It 'ouvre une issue une seule fois, et jamais en aperçu : <Label>' -ForEach @(
         @{ Label = 'aucune du même titre'; Known = '[{"title":"Autre","url":"u"}]'; State = 'ouverte'; Created = 1 }

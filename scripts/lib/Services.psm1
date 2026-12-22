@@ -405,6 +405,11 @@ function Get-PackageUses {
     }
 }
 
+function Get-BlindDetail([string] $Brick) {
+    # Quoi vérifier quand la version d'une brique est inconnue.
+    "$Brick : version inconnue, installée ou publiée ; vérifier $($script:BrickAnswers[$Brick]) et l'accès à sa source"
+}
+
 function ConvertFrom-GhJson([string] $Json) {
     # gh rend parfois un texte vide au lieu de [] : ConvertFrom-Json en ferait un élément $null.
     if ($Json.Trim()) { $Json | ConvertFrom-Json }
@@ -426,7 +431,7 @@ function Get-RepoAudit {
 
     $blind = @($Versions | Where-Object Etat -eq 'inconnu')
     $late = @($Versions | Where-Object Etat -notin 'à jour', 'inconnu')
-    if ($blind) { & $row 'versions' 'FAIL' "version inconnue, installée ou publiée : $($blind.Brique -join ', ')" }
+    if ($blind) { & $row 'versions' 'FAIL' (($blind | ForEach-Object { Get-BlindDetail $_.Brique }) -join ' ; ') }
     if ($late) { & $row 'versions' 'WARN' (($late | ForEach-Object { "$($_.Brique) $($_.Installee) : $($_.Etat) ($($_.Derniere))" }) -join ', ') }
     if (-not $Versions) { & $row 'versions' 'OK' 'ni harness ni template' }
     elseif (-not $blind -and -not $late) { & $row 'versions' 'OK' (($Versions | ForEach-Object { "$($_.Brique) $($_.Installee)" }) -join ', ') }
@@ -448,11 +453,14 @@ function Get-RepoAudit {
     # libs publie chaque paquet à part (release.json), sous son propre tag <paquet>-vX.Y.Z.
     $release = (git -C $Path show "${ref}:release.json" 2>$null) -join "`n"
     if ($release) {
-        $packages = ($release | ConvertFrom-Json -AsHashtable)['packages']
+        $packages = try { ($release | ConvertFrom-Json -AsHashtable -ErrorAction Stop)['packages'] } catch { $null }
+        if ($packages -isnot [System.Collections.IDictionary]) { & $row 'publication' 'FAIL' 'release.json illisible : objet « packages » attendu'; $packages = @{} }
         foreach ($id in $packages.Keys | Sort-Object) {
+            $folder = $packages[$id] -is [System.Collections.IDictionary] ? "$($packages[$id]['path'])" : ''
+            if (-not $folder) { & $row 'publication' 'FAIL' "$id : sans « path » dans release.json"; continue }
             $tag = git -C $Path tag --merged $ref --list "$id-v*" --sort=-version:refname | Select-Object -First 1
             if (-not $tag) { & $row 'publication' 'INFO' "$id : jamais publié"; continue }
-            $count = [int] (git -C $Path rev-list --count --no-merges "$tag..$ref" -- $packages[$id].path)
+            $count = [int] (git -C $Path rev-list --count --no-merges "$tag..$ref" -- $folder)
             & $row 'publication' ($count ? 'INFO' : 'OK') ($count ? "$id : $count commit(s) depuis $tag" : "$id : tout est dans $tag")
         }
     }
@@ -607,7 +615,7 @@ function Select-SyncTarget {
     [pscustomobject]@{
         Targets = @($mine | Where-Object { $_.Etat -like 'retard*' -or ($Name -and $_.Etat -ne 'inconnu') })
         Blind   = @($mine | Where-Object Etat -eq 'inconnu' | ForEach-Object {
-                [pscustomobject]@{ Depot = $_.Depot; Etat = 'mis de côté'; Detail = "$($_.Brique) : version inconnue, installée ou publiée ; vérifier $($script:BrickAnswers[$_.Brique]) et l'accès à sa source" }
+                [pscustomobject]@{ Depot = $_.Depot; Etat = 'mis de côté'; Detail = Get-BlindDetail $_.Brique }
             })
     }
 }
