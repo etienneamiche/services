@@ -429,7 +429,11 @@ function Invoke-RepoSync {
         }
         & $row 'PR ouverte' "$pr$note"
     }
-    catch { & $row 'arrêté' "$($_.Exception.Message)$(if ($created -and $keep) { " (worktree gardé : $Worktree)" })" }
+    catch {
+        # Une erreur après une écriture : le travail déjà fait se finit à la main.
+        if ($created -and (git -C $Worktree status --porcelain)) { $keep = $true }
+        & $row 'arrêté' "$($_.Exception.Message)$(if ($created -and $keep) { " (worktree gardé : $Worktree)" })"
+    }
     finally {
         $env:HARNESS_SKIP_PLUGINS = $skip
         if ($created -and -not $keep) {
@@ -439,6 +443,62 @@ function Invoke-RepoSync {
             git -C $RepoPath branch --quiet -D $Branch 2>&1 | Out-Null
         }
     }
+}
+
+function Select-SyncTarget {
+    # Trie les lignes de Get-BrickVersions pour une propagation : Targets, à mettre à jour (en retard, ou nommées par -Name),
+    # et Blind, dont la version installée ou publiée est inconnue. Une ligne de Blind ne se met pas à jour, mais n'empêche
+    # pas les autres.
+    param([Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Versions, [string[]] $Name)
+    $mine = @($Versions | Where-Object { -not $Name -or $_.Depot -in $Name })
+    [pscustomobject]@{
+        Targets = @($mine | Where-Object { $_.Etat -like 'retard*' -or ($Name -and $_.Etat -ne 'inconnu') })
+        Blind   = @($mine | Where-Object Etat -eq 'inconnu')
+    }
+}
+
+function Get-TemplateSync {
+    # Ce que template-sync.ps1 propose à une app : branche, titres et briques, depuis ses lignes de Get-BrickVersions.
+    param([Parameter(Mandatory)] [object[]] $Bricks)
+    [pscustomobject]@{
+        Branch  = "chore/templates-$(($Bricks | ForEach-Object { "$($_.Brique)-$($_.Derniere)" }) -join '-')"
+        Title   = "Templates : $(($Bricks | ForEach-Object { "$($_.Brique) $($_.Derniere)" }) -join ', ')"
+        Subject = "chore(templates): update $(($Bricks | ForEach-Object { "$($_.Brique) to $($_.Derniere)" }) -join ' and ')"
+        Moves   = ($Bricks | ForEach-Object { "$($_.Brique) $($_.Installee) → $($_.Derniere)" }) -join ', '
+    }
+}
+
+function Invoke-TemplateUpdate {
+    # Met à jour les briques -Bricks d'une app dans -Path, un worktree, et rend le résumé de la PR. Versions, réponses et
+    # refus se lisent dans -Path : le dossier de travail peut être en retard sur GitHub. S'arrête au premier conflit, que
+    # l'appelant (Invoke-RepoSync) signale.
+    param(
+        [Parameter(Mandatory)] [string] $Path,
+        [Parameter(Mandatory)] [string] $Name,
+        [Parameter(Mandatory)] $Config,
+        [Parameter(Mandatory)] [object[]] $Bricks
+    )
+    $state = Resolve-ProjectState -Name $Name -Config $Config -Path $Path
+    $plan = @(Get-UpdatePlan -State $state | Where-Object { $_.Brick -ne 'harness' })
+    $lost = @($Bricks.Brique | Where-Object { $_ -notin $plan.Brick })
+    if ($lost) { throw "brique absente de la branche par défaut : $($lost -join ', ')" }
+    $refusal = Get-UpdateRefusal -Plan $plan
+    if ($refusal) { throw $refusal }
+
+    $lines = foreach ($step in $plan) {
+        $brick = $Bricks | Where-Object Brique -eq $step.Brick
+        if (-not $brick) { continue }
+        Invoke-CopierUpdate -Path $Path -Dir (Join-Path $Path $step.Dir) -Answers $step.Answers -Data $step.Data -Ref $brick.Derniere | Out-Host
+        if ((Get-ProjectChanges -Path $Path).Conflicts) { return }
+        $source = $state.Bricks[$step.Brick]._src_path -replace '^gh:', 'https://github.com/'
+        "- $($step.Brick) : $($step.From) → $($brick.Derniere) ([notes de version]($source/releases/tag/$($brick.Derniere)))"
+        if ($step.Brick -eq 'react') {
+            # Suivre le package.json mis à jour.
+            $out = pnpm --dir (Join-Path $Path $step.Dir) install --no-frozen-lockfile 2>&1 | Out-String
+            if ($LASTEXITCODE -ne 0) { throw "pnpm install : $($out.Trim())" }
+        }
+    }
+    "Mise à jour des templates de l'app, par ``copier update`` :`n`n$($lines -join "`n")"
 }
 
 # --- Ajout d'une brique à un projet existant (new-project.ps1 -Add) ----------------------
@@ -1062,6 +1122,6 @@ function Set-DevSecret {
 }
 
 Export-ModuleMember -Function Get-ServicesRoot, Read-ReposConfig, Update-SessionPath, Get-ToolVersion, Get-UpgradeHint,
-    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Get-LatestTag, Compare-BrickVersion, Get-BrickVersions, Invoke-RepoSync, Resolve-AddTarget, Get-AddPlan, Update-RepoEntryText, Get-ProjectChanges, Get-HarnessDrift, Resolve-ManifestConflict, Assert-NoConflict, Invoke-CopierUpdate, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
+    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Get-LatestTag, Compare-BrickVersion, Get-BrickVersions, Select-SyncTarget, Get-TemplateSync, Invoke-TemplateUpdate, Invoke-RepoSync, Resolve-AddTarget, Get-AddPlan, Update-RepoEntryText, Get-ProjectChanges, Get-HarnessDrift, Resolve-ManifestConflict, Assert-NoConflict, Invoke-CopierUpdate, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
     New-DevSecretValue, Get-DevSecretKeys, Get-DevSecretEntries, Read-DevSecretValue, Assert-DevSecretTarget, Set-DevSecret,
     Get-DeclaredFrontPort, Get-DeclaredBackPort, Get-DeclaredDbPort, Get-PortUsage, Get-NextPortBlock, Get-ProjectPorts, Test-PortRegistry

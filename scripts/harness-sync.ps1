@@ -50,29 +50,28 @@ if ($missing) { Write-Host "Outils absents : $($missing -join ', '). Lancer scri
 $versions = @(Get-BrickVersions -Config $config -Brick 'harness' -Latest $Version)
 $unknown = @($Name | Where-Object { $_ -and $_ -notin $versions.Depot })
 if ($unknown) { Write-Host "Dépôts inconnus, inactifs ou sans harness : $($unknown -join ', ')." -ForegroundColor Red; exit 1 }
-$blind = @($versions | Where-Object { (-not $Name -or $_.Depot -in $Name) -and $_.Etat -eq 'inconnu' })
-if ($blind) { Write-Host "Version du harness inconnue, installée ou publiée : $($blind.Depot -join ', '). Vérifier .copier-answers.harness.yml." -ForegroundColor Red; exit 1 }
-$targets = @($versions | Where-Object { (-not $Name -or $_.Depot -in $Name) -and ($Name -or $_.Etat -like 'retard*') })
-if (-not $targets) { Write-Host 'Aucun dépôt en retard sur cette version du harness.' -ForegroundColor Green; exit 0 }
+$sync = Select-SyncTarget -Versions $versions -Name $Name
+if (-not $sync.Targets -and -not $sync.Blind) { Write-Host 'Aucun dépôt en retard sur cette version du harness.' -ForegroundColor Green; exit 0 }
 
-$results = foreach ($target in $targets) {
-    $repo = $config.repos | Where-Object name -eq $target.Depot
-    $to = $target.Derniere
-    $slug = "$($config.owner)/$($target.Depot)"
-    if (-not $PSCmdlet.ShouldProcess($slug, "harness $($target.Installee) → $to : branche chore/harness-$to, issue et PR")) { continue }
-    Write-Host "`n→ $($target.Depot) : harness $($target.Installee) → $to" -ForegroundColor Cyan
-    Invoke-RepoSync -Slug $slug -RepoPath $repo.fullPath -Worktree (Join-Path $root '.worktrees' $target.Depot) -Branch "chore/harness-$to" `
-        -Title "Harness $to" -Subject "chore(harness): update to $to" -Update {
-        param($path)
-        $from = (Get-ProjectBricks -Path $path).harness._commit
-        if (-not (Test-Path (Join-Path $path '.harness' 'manifest.json'))) { throw 'manifeste du harness absent : impossible de savoir si ses fichiers sont intacts (post-install.ps1 le crée)' }
-        $drift = Get-HarnessDrift -Path $path
-        if ($drift) { throw "fichiers du harness modifiés à la main ou absents : $($drift -join ', ')" }
-        Invoke-CopierUpdate -Path $path -Dir $path -Answers '.copier-answers.harness.yml' -Ref $to -Harness
-        "Mise à jour du harness de $from en $to, par ``copier update``. Le détail est dans le [CHANGELOG du harness](https://github.com/$($config.owner)/harness/blob/$to/CHANGELOG.md)."
+$results = @(
+    foreach ($row in $sync.Blind) { [pscustomobject]@{ Depot = $row.Depot; Etat = 'arrêté'; Detail = 'version du harness inconnue, installée ou publiée : vérifier .copier-answers.harness.yml' } }
+    foreach ($target in $sync.Targets) {
+        $repo = $config.repos | Where-Object name -eq $target.Depot
+        $to = $target.Derniere
+        $slug = "$($config.owner)/$($target.Depot)"
+        if (-not $PSCmdlet.ShouldProcess($slug, "harness $($target.Installee) → $to : branche chore/harness-$to, issue et PR")) { continue }
+        Write-Host "`n→ $($target.Depot) : harness $($target.Installee) → $to" -ForegroundColor Cyan
+        Invoke-RepoSync -Slug $slug -RepoPath $repo.fullPath -Worktree (Join-Path $root '.worktrees' $target.Depot) -Branch "chore/harness-$to" `
+            -Title "Harness $to" -Subject "chore(harness): update to $to" -Update {
+            param($path)
+            $from = (Get-ProjectBricks -Path $path).harness._commit
+            if (-not (Test-Path (Join-Path $path '.harness' 'manifest.json'))) { throw 'manifeste du harness absent : impossible de savoir si ses fichiers sont intacts (post-install.ps1 le crée)' }
+            $drift = Get-HarnessDrift -Path $path
+            if ($drift) { throw "fichiers du harness modifiés à la main ou absents : $($drift -join ', ')" }
+            Invoke-CopierUpdate -Path $path -Dir $path -Answers '.copier-answers.harness.yml' -Ref $to -Harness
+            "Mise à jour du harness de $from en $to, par ``copier update``. Le détail est dans le [CHANGELOG du harness](https://github.com/$($config.owner)/harness/blob/$to/CHANGELOG.md)."
+        }
     }
-}
-if ($WhatIfPreference) { exit 0 }
-
-$results | Format-Table Depot, Etat, Detail -AutoSize -Wrap | Out-Host
+)
+if ($results) { $results | Format-Table Depot, Etat, Detail -AutoSize -Wrap | Out-Host }
 exit ([int] [bool] ($results | Where-Object Etat -eq 'arrêté'))
