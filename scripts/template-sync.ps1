@@ -41,6 +41,8 @@ if ($missing) { Write-Host "Outils absents : $($missing -join ', '). Lancer scri
 $versions = @(Get-BrickVersions -Config $config | Where-Object Brique -ne 'harness')
 $unknown = @($Name | Where-Object { $_ -and $_ -notin $versions.Depot })
 if ($unknown) { Write-Host "Apps inconnues, inactives ou sans brique de template : $($unknown -join ', ')." -ForegroundColor Red; exit 1 }
+$blind = @($versions | Where-Object { (-not $Name -or $_.Depot -in $Name) -and $_.Etat -eq 'inconnu' })
+if ($blind) { Write-Host "Version inconnue, installée ou publiée : $(($blind | ForEach-Object { "$($_.Depot) ($($_.Brique))" }) -join ', '). Vérifier le fichier de réponses de la brique." -ForegroundColor Red; exit 1 }
 $late = @($versions | Where-Object { (-not $Name -or $_.Depot -in $Name) -and ($Name -or $_.Etat -like 'retard*') } | Group-Object Depot)
 if (-not $late) { Write-Host 'Aucune app en retard sur ses templates.' -ForegroundColor Green; exit 0 }
 
