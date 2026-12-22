@@ -668,6 +668,26 @@ $manifest | ConvertTo-Json | Set-Content (Join-Path $root '.harness' 'manifest.j
             Should -Invoke Resolve-ManifestConflict -ModuleName Services -Times 0 -Exactly
         }
 
+        It 'passe la version visée à Copier, et rien sans elle' {
+            Mock copier -ModuleName Services { $global:LASTEXITCODE = 0 }
+            Invoke-CopierUpdate -Path $repo -Dir $repo -Answers 'a.yml' -Ref 'v0.8.0'
+            Should -Invoke copier -ModuleName Services -Times 1 -Exactly -ParameterFilter { "$args" -like '*--vcs-ref v0.8.0*' }
+            Invoke-CopierUpdate -Path $repo -Dir $repo -Answers 'a.yml'
+            Should -Invoke copier -ModuleName Services -Times 1 -Exactly -ParameterFilter { $args -notcontains '--vcs-ref' }
+        }
+
+        It 'donne à Copier un cache hors de son dossier par défaut, puis remet la variable : <Before>' -ForEach @(@{ Before = '' }, @{ Before = 'X:/cache' }) {
+            Mock copier -ModuleName Services { $global:ServicesTestsCache = $env:COPIER_CACHE_DIR; $global:LASTEXITCODE = 0 }
+            $saved = $env:COPIER_CACHE_DIR
+            try {
+                $env:COPIER_CACHE_DIR = $Before
+                Invoke-CopierUpdate -Path $repo -Dir $repo -Answers 'a.yml'
+                $global:ServicesTestsCache | Should -Be ($Before ? $Before : (Join-Path ([IO.Path]::GetTempPath()) 'services-copier-cache'))
+                [string] $env:COPIER_CACHE_DIR | Should -Be $Before
+            }
+            finally { $env:COPIER_CACHE_DIR = $saved; Remove-Variable ServicesTestsCache -Scope Global -ErrorAction SilentlyContinue }
+        }
+
         It 'résout le manifeste après le copier update du harness seulement, avec les --data' {
             Mock copier -ModuleName Services { $global:LASTEXITCODE = 0 }
             Mock Resolve-ManifestConflict -ModuleName Services { $false }
@@ -693,6 +713,159 @@ Describe 'Get-LatestTag' {
         git init --quiet $repo
         Get-LatestTag -Source $repo | Should -BeNullOrEmpty
         { Get-LatestTag -Source (Join-Path $TestDrive 'absent') } | Should -Throw '*Impossible de lire les tags*'
+    }
+}
+
+Describe 'Compare-BrickVersion' {
+    It '<Installed> face à <Latest> : <Expected>' -ForEach @(
+        @{ Installed = 'v0.7.2'; Latest = 'v0.7.2'; Expected = 'à jour' }
+        @{ Installed = 'v0.7.1'; Latest = 'v0.7.2'; Expected = 'retard correctif' }
+        @{ Installed = 'v0.7.2'; Latest = 'v0.10.0'; Expected = 'retard mineur' }
+        @{ Installed = 'v0.9.0'; Latest = 'v1.0.0'; Expected = 'retard majeur' }
+        @{ Installed = 'v0.7.2-3-gabc1234'; Latest = 'v0.7.2'; Expected = 'en avance' }
+        @{ Installed = 'v0.7.1-3-gabc1234'; Latest = 'v0.7.2'; Expected = 'retard correctif' }
+        @{ Installed = 'v0.8.0'; Latest = 'v0.7.2'; Expected = 'en avance' }
+        @{ Installed = 'abc1234'; Latest = 'v0.7.2'; Expected = 'inconnu' }
+        @{ Installed = 'v0.7.2-rc.1'; Latest = 'v0.7.2'; Expected = 'inconnu' }
+        @{ Installed = 'v0.7.2'; Latest = ''; Expected = 'inconnu' }
+    ) { Compare-BrickVersion -Installed $Installed -Latest $Latest | Should -Be $Expected }
+}
+
+Describe 'Get-BrickVersions' {
+    BeforeAll {
+        $root = Join-Path $TestDrive 'versions'
+        foreach ($n in 'app', 'lib', 'nu') { New-Item -ItemType Directory -Force (Join-Path $root $n 'frontend') | Out-Null }
+        Set-Content (Join-Path $root 'app' '.copier-answers.harness.yml') "_commit: v0.7.1`n_src_path: gh:o/harness"
+        Set-Content (Join-Path $root 'app' 'frontend' '.copier-answers.react.yml') "_commit: v0.6.1`n_src_path: gh:o/template-react"
+        Set-Content (Join-Path $root 'lib' '.copier-answers.harness.yml') "_commit: v0.7.2`n_src_path: gh:o/harness"
+        $config = @{ repos = @(
+                @{ name = 'app'; status = 'active'; fullPath = (Join-Path $root 'app') }
+                @{ name = 'lib'; status = 'active'; fullPath = (Join-Path $root 'lib') }
+                @{ name = 'nu'; status = 'active'; fullPath = (Join-Path $root 'nu') }
+                @{ name = 'absent'; status = 'active'; fullPath = (Join-Path $root 'absent') }
+                @{ name = 'prevu'; status = 'planned'; fullPath = (Join-Path $root 'lib') }
+            ) }
+        Mock Get-LatestTag -ModuleName Services { $Source -eq 'gh:o/harness' ? 'v0.7.2' : 'v0.6.1' }
+    }
+    It 'rend une ligne par brique des dépôts actifs, et lit chaque source une seule fois' {
+        $rows = @(Get-BrickVersions -Config $config)
+        ($rows | ForEach-Object { "$($_.Depot)/$($_.Brique)=$($_.Etat)" }) -join ' ; ' | Should -Be 'app/harness=retard correctif ; app/react=à jour ; lib/harness=à jour'
+        Should -Invoke Get-LatestTag -ModuleName Services -Times 2 -Exactly
+    }
+    It 'donne « inconnu » pour un fichier de réponses tronqué, sans arrêter le tableau' {
+        $file = Join-Path $root 'nu' '.copier-answers.harness.yml'
+        Set-Content $file 'kind: app'
+        try { (Get-BrickVersions -Config $config | Where-Object Depot -eq 'nu').Etat | Should -Be 'inconnu' }
+        finally { Remove-Item $file }
+    }
+    It 'compare à la version demandée, sans lire les tags' {
+        $rows = @(Get-BrickVersions -Config $config -Brick 'harness' -Latest 'v0.8.0')
+        $rows.Etat | Should -Be 'retard mineur', 'retard mineur'
+        Should -Invoke Get-LatestTag -ModuleName Services -Times 0 -Exactly
+    }
+}
+
+Describe 'Invoke-RepoSync' {
+    BeforeAll {
+        # Un dépôt avec son origine locale, un doctor factice (en échec si `casse` existe), et un gh simulé.
+        $global:ServicesTestsFakeGh = -not (Get-Command gh -ErrorAction SilentlyContinue)
+        if ($global:ServicesTestsFakeGh) { function global:gh { } }
+        function New-SyncRepo {
+            $dir = Join-Path $TestDrive "sync-$([guid]::NewGuid())"
+            $repo = Join-Path $dir 'repo'
+            New-Item -ItemType Directory -Force (Join-Path $repo '.harness' 'tools') | Out-Null
+            Set-Content (Join-Path $repo '.harness' 'tools' 'doctor.ps1') 'if (Test-Path (Join-Path $PSScriptRoot .. .. casse)) { "hooks  FAIL  cassé"; exit 1 }; exit 0'
+            Set-Content (Join-Path $repo 'a.txt') 'avant'
+            git init -q --bare -b main (Join-Path $dir 'origin.git')
+            git -C $repo init -q -b main
+            git -C $repo config user.name t; git -C $repo config user.email t@example.invalid; git -C $repo config commit.gpgsign false
+            git -C $repo add -A; git -C $repo commit -q -m 'chore: init'
+            git -C $repo remote add origin (Join-Path $dir 'origin.git')
+            git -C $repo push -q origin main
+            # Du travail en cours, que la propagation ne doit ni voir ni changer.
+            Set-Content (Join-Path $repo 'a.txt') 'en cours'
+            @{ Slug = 'o/repo'; RepoPath = $repo; Worktree = (Join-Path $dir 'wt'); Branch = 'chore/harness-v0.8.0'; Title = 'Harness v0.8.0'; Subject = 'chore(harness): update to v0.8.0' }
+        }
+        function Get-RemoteBranches($Sync) { @(git -C $Sync.RepoPath ls-remote --heads origin | ForEach-Object { ($_ -split 'refs/heads/')[1] }) }
+        Mock gh -ModuleName Services {
+            $global:LASTEXITCODE = 0
+            switch ("$($args[0]) $($args[1])") { 'repo view' { 'main' } 'issue create' { 'https://github.com/o/repo/issues/12' } 'pr create' { 'https://github.com/o/repo/pull/13' } }
+        }
+    }
+    AfterAll {
+        if ($global:ServicesTestsFakeGh) { Remove-Item -Path Function:\gh }
+        Remove-Variable -Name ServicesTestsFakeGh -Scope Global
+    }
+
+    It 'ouvre une PR liée à son issue, sans toucher au dossier de travail' {
+        $sync = New-SyncRepo
+        $row = Invoke-RepoSync @sync -Update { param($path) Set-Content (Join-Path $path 'b.txt') 'neuf'; 'Résumé.' }
+        $row.Etat | Should -Be 'PR ouverte'
+        $row.Detail | Should -Be 'https://github.com/o/repo/pull/13'
+        Get-RemoteBranches $sync | Should -Contain $sync.Branch
+        git -C $sync.RepoPath log -1 --format=%s "origin/$($sync.Branch)" | Should -Be 'chore(harness): update to v0.8.0 (#12)'
+        Should -Invoke gh -ModuleName Services -Times 1 -Exactly -ParameterFilter { "$args" -like 'pr create*--base main*Closes #12*Résumé.*' }
+        Get-Content (Join-Path $sync.RepoPath 'a.txt') | Should -Be 'en cours'
+        git -C $sync.RepoPath branch --show-current | Should -Be 'main'
+        Test-Path $sync.Worktree | Should -BeFalse
+        git -C $sync.RepoPath branch --list $sync.Branch | Should -BeNullOrEmpty
+    }
+    It 'passe un dépôt dont la branche existe déjà sur GitHub' {
+        $sync = New-SyncRepo
+        git -C $sync.RepoPath push -q origin "main:refs/heads/$($sync.Branch)"
+        (Invoke-RepoSync @sync -Update { throw 'jamais appelé' }).Etat | Should -Be 'déjà proposé'
+    }
+    It 'distingue une branche locale jamais poussée' {
+        $sync = New-SyncRepo
+        git -C $sync.RepoPath branch $sync.Branch
+        $row = Invoke-RepoSync @sync -Update { throw 'jamais appelé' }
+        $row.Etat | Should -Be 'arrêté'
+        $row.Detail | Should -BeLike '*jamais poussée*'
+        git -C $sync.RepoPath branch --list $sync.Branch | Should -Not -BeNullOrEmpty
+    }
+    It 'garde la PR quand la carte du Project est refusée, et le dit' {
+        Mock gh -ModuleName Services -ParameterFilter { "$args" -like 'issue edit*' } { $global:LASTEXITCODE = 1; 'scope manquant' }
+        $sync = New-SyncRepo
+        $row = Invoke-RepoSync @sync -Update { param($path) Set-Content (Join-Path $path 'b.txt') 'neuf'; 'Résumé.' }
+        $row.Etat | Should -Be 'PR ouverte'
+        $row.Detail | Should -BeLike 'https://github.com/o/repo/pull/13 (issue absente du Project*scope manquant)'
+    }
+    It 'ne laisse rien quand la mise à jour est refusée ou ne change rien : <Label>' -ForEach @(
+        @{ Label = 'refus'; Update = { throw 'fichiers du harness modifiés à la main' }; Etat = 'arrêté' }
+        @{ Label = 'aucun changement'; Update = { 'Résumé.' }; Etat = 'rien à faire' }
+    ) {
+        $sync = New-SyncRepo
+        (Invoke-RepoSync @sync -Update $Update).Etat | Should -Be $Etat
+        Test-Path $sync.Worktree | Should -BeFalse
+        git -C $sync.RepoPath branch --list $sync.Branch | Should -BeNullOrEmpty
+        Get-RemoteBranches $sync | Should -Be 'main'
+    }
+    It 'garde le worktree et n''ouvre rien : <Label>' -ForEach @(
+        @{ Label = 'doctor en échec'; Detail = '*doctor en échec*hooks  FAIL  cassé*'; Update = { param($path) Set-Content (Join-Path $path 'casse') 'x'; 'Résumé.' } }
+        @{ Label = 'refus du pre-commit'; Detail = '*commit*refusé par le hook*worktree gardé*'; Update = {
+                param($path)
+                $hooks = Join-Path (git -C $path rev-parse --path-format=absolute --git-common-dir) 'hooks'
+                New-Item -ItemType Directory -Force $hooks | Out-Null
+                [IO.File]::WriteAllText((Join-Path $hooks 'pre-commit'), "#!/bin/sh`necho 'refusé par le hook'`nexit 1`n")
+                if (-not $IsWindows) { chmod +x (Join-Path $hooks 'pre-commit') }
+                Set-Content (Join-Path $path 'b.txt') 'neuf'; 'Résumé.'
+            } }
+        @{ Label = 'conflit'; Detail = '*conflits à résoudre*a.txt*'; Update = {
+                param($path)
+                $ids = 'base', 'nous', 'eux' | ForEach-Object { $_ | git -C $path hash-object -w --stdin }
+                "0 $('0' * 40)`ta.txt`n100644 $($ids[0]) 1`ta.txt`n100644 $($ids[1]) 2`ta.txt`n100644 $($ids[2]) 3`ta.txt" | git -C $path update-index --index-info
+                'Résumé.'
+            } }
+    ) {
+        $sync = New-SyncRepo
+        $row = Invoke-RepoSync @sync -Update $Update
+        $row.Etat | Should -Be 'arrêté'
+        $row.Detail | Should -BeLike $Detail
+        Test-Path $sync.Worktree | Should -BeTrue
+        Get-RemoteBranches $sync | Should -Be 'main'
+        Should -Invoke gh -ModuleName Services -Times 0 -Exactly -ParameterFilter { $args[1] -eq 'create' }
+        # Le passage suivant ne l'écrase pas.
+        (Invoke-RepoSync @sync -Update { throw 'jamais appelé' }).Detail | Should -BeLike '*un worktree précédent est resté*'
     }
 }
 
