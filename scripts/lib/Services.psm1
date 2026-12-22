@@ -358,6 +358,41 @@ function Get-BrickVersions {
     }
 }
 
+# --- Etat de l'écosystème (audit.ps1) ------------------------------------------------------
+
+function Test-CommitSubject {
+    # Un titre de commit suit-il la convention : Conventional Commits, et le numéro d'issue ou de PR en fin de titre ?
+    param([Parameter(Mandatory)] [AllowEmptyString()] [string] $Subject)
+    $Subject -cmatch '^(feat|fix|refactor|perf|test|docs|build|chore|ci|style|revert)(\([^()]+\))?!?: \S.* ?\(#\d+\)$'
+}
+
+function Get-PackageUses {
+    # Où un dépôt déclare un paquet npm ou NuGet, à une référence Git : Fichier et Version. Le nom doit être exact.
+    # Les fichiers .jinja des templates comptent ; les fichiers de verrouillage, non : ils citent aussi l'indirect.
+    param(
+        [Parameter(Mandatory)] [string] $Path,
+        [Parameter(Mandatory)] [string] $Ref,
+        [Parameter(Mandatory)] [string] $Package
+    )
+    $files = @(git -C $Path -c core.quotePath=false ls-tree -r --name-only $Ref)
+    if ($LASTEXITCODE -ne 0) { throw "$Path : $Ref illisible." }
+    $name = [regex]::Escape($Package)
+    foreach ($file in $files) {
+        # NuGet ignore la casse des noms, npm non.
+        $pattern = switch -Regex ($file) {
+            '(^|/)package\.json(\.jinja)?$' { "`"$name`"\s*:\s*`"(?<v>[^`"]+)`""; break }
+            '\.(cs|fs)proj(\.jinja)?$|(^|/)Directory\.(Packages|Build)\.(props|targets)(\.jinja)?$' { "(?i)<(?:PackageReference|PackageVersion|GlobalPackageReference)\s[^>]*(?:Include|Update)=`"$name`"[^>]*>"; break }
+            '(^|/)dotnet-tools\.json(\.jinja)?$' { "(?i)`"$name`"\s*:\s*\{\s*`"version`"\s*:\s*`"(?<v>[^`"]+)`""; break }
+        }
+        if (-not $pattern) { continue }
+        $text = (git -C $Path show "${Ref}:$file") -join "`n"
+        foreach ($m in [regex]::Matches($text, $pattern)) {
+            $version = $m.Groups['v'].Success ? $m.Groups['v'].Value : [regex]::Match($m.Value, '(?i)\sVersion(?:Override)?="([^"]+)"').Groups[1].Value
+            [pscustomobject]@{ Fichier = $file; Version = $version ? $version : '(version centrale)' }
+        }
+    }
+}
+
 # --- Propagation dans un worktree (harness-sync.ps1, template-sync.ps1) --------------------------------------
 
 function Invoke-RepoSync {
@@ -1062,6 +1097,6 @@ function Set-DevSecret {
 }
 
 Export-ModuleMember -Function Get-ServicesRoot, Read-ReposConfig, Update-SessionPath, Get-ToolVersion, Get-UpgradeHint,
-    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Get-LatestTag, Compare-BrickVersion, Get-BrickVersions, Invoke-RepoSync, Resolve-AddTarget, Get-AddPlan, Update-RepoEntryText, Get-ProjectChanges, Get-HarnessDrift, Resolve-ManifestConflict, Assert-NoConflict, Invoke-CopierUpdate, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
+    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Get-LatestTag, Compare-BrickVersion, Get-BrickVersions, Test-CommitSubject, Get-PackageUses, Invoke-RepoSync, Resolve-AddTarget, Get-AddPlan, Update-RepoEntryText, Get-ProjectChanges, Get-HarnessDrift, Resolve-ManifestConflict, Assert-NoConflict, Invoke-CopierUpdate, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
     New-DevSecretValue, Get-DevSecretKeys, Get-DevSecretEntries, Read-DevSecretValue, Assert-DevSecretTarget, Set-DevSecret,
     Get-DeclaredFrontPort, Get-DeclaredBackPort, Get-DeclaredDbPort, Get-PortUsage, Get-NextPortBlock, Get-ProjectPorts, Test-PortRegistry

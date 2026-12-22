@@ -774,6 +774,47 @@ Describe 'Get-BrickVersions' {
     }
 }
 
+Describe 'Test-CommitSubject' {
+    It '<Subject> : <Expected>' -ForEach @(
+        @{ Subject = 'feat(api): add PDF export (#42)'; Expected = $true }
+        @{ Subject = 'chore(release): v0.7.2 (#141)'; Expected = $true }
+        @{ Subject = 'fix(scripts)!: drop the old key (#68) (#72)'; Expected = $true }
+        @{ Subject = 'feat: add PDF export'; Expected = $false }
+        @{ Subject = 'Add PDF export (#42)'; Expected = $false }
+        @{ Subject = 'wip: x (#1)'; Expected = $false }
+    ) { Test-CommitSubject $Subject | Should -Be $Expected }
+}
+
+Describe 'Get-PackageUses' {
+    BeforeAll {
+        $repo = Join-Path $TestDrive 'packages'
+        New-Item -ItemType Directory -Force (Join-Path $repo 'front'), (Join-Path $repo 'back') | Out-Null
+        Set-Content (Join-Path $repo 'front' 'package.json.jinja') "{`n  `"dependencies`": {`n    `"react`": `"19.2.0`",`n    `"react-dom`": `"19.2.1`"`n  }`n}"
+        Set-Content (Join-Path $repo 'front' 'pnpm-lock.yaml') 'react: 19.2.0'
+        Set-Content (Join-Path $repo 'back' 'App.csproj') '<Project><ItemGroup><PackageReference Include="Npgsql" /><PackageReference Include="Npgsql.Json" Version="9.0.0" /></ItemGroup></Project>'
+        Set-Content (Join-Path $repo 'Directory.Packages.props') '<Project><ItemGroup><PackageVersion Include="Npgsql" Version="10.0.1" /></ItemGroup></Project>'
+        git -C $repo init -q -b main
+        git -C $repo add -A
+        git -C $repo -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m 'chore: init'
+        # Le dossier de travail ne compte pas.
+        Set-Content (Join-Path $repo 'front' 'package.json.jinja') '{}'
+    }
+    It 'trouve un paquet npm par son nom exact, hors du fichier de verrouillage' {
+        $uses = @(Get-PackageUses -Path $repo -Ref main -Package react)
+        $uses | Should -HaveCount 1
+        $uses[0].Fichier | Should -Be 'front/package.json.jinja'
+        $uses[0].Version | Should -Be '19.2.0'
+    }
+    It 'trouve un paquet NuGet, sans tenir compte de la casse, avec sa version centrale' {
+        $uses = @(Get-PackageUses -Path $repo -Ref main -Package npgsql | Sort-Object Fichier)
+        $uses.Fichier | Should -Be 'back/App.csproj', 'Directory.Packages.props'
+        $uses.Version | Should -Be '(version centrale)', '10.0.1'
+    }
+    It 'ne rend rien pour un paquet absent' {
+        Get-PackageUses -Path $repo -Ref main -Package 'reac' | Should -BeNullOrEmpty
+    }
+}
+
 Describe 'Invoke-RepoSync' {
     BeforeAll {
         # Un dépôt avec son origine locale, un doctor factice (en échec si `casse` existe), et un gh simulé.
