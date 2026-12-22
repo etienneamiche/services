@@ -767,10 +767,125 @@ Describe 'Get-BrickVersions' {
         try { (Get-BrickVersions -Config $config | Where-Object Depot -eq 'nu').Etat | Should -Be 'inconnu' }
         finally { Remove-Item $file }
     }
+    It 'donne « inconnu » aux briques d''une source injoignable, et lit les autres' {
+        Mock Get-LatestTag -ModuleName Services { if ($Source -eq 'gh:o/harness') { throw 'Impossible de lire les tags.' }; 'v0.6.1' }
+        $rows = @(Get-BrickVersions -Config $config -WarningAction SilentlyContinue)
+        ($rows | ForEach-Object { "$($_.Depot)/$($_.Brique)=$($_.Etat)" }) -join ' ; ' | Should -Be 'app/harness=inconnu ; app/react=à jour ; lib/harness=inconnu'
+    }
+    It 'lit la référence Git donnée, pas le dossier de travail' {
+        $dir = Join-Path $root 'git'
+        git init -q -b main $dir
+        Set-Content (Join-Path $dir '.copier-answers.harness.yml') "_commit: v0.7.1`n_src_path: gh:o/harness"
+        git -C $dir add -A; git -C $dir -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m init
+        Set-Content (Join-Path $dir '.copier-answers.harness.yml') "_commit: v0.7.2`n_src_path: gh:o/harness"
+        $one = @{ repos = @(@{ name = 'git'; status = 'active'; fullPath = $dir }) }
+        (Get-BrickVersions -Config $one).Installee | Should -Be 'v0.7.2'
+        (Get-BrickVersions -Config $one -Refs @{ git = 'main' }).Installee | Should -Be 'v0.7.1'
+    }
     It 'compare à la version demandée, sans lire les tags' {
         $rows = @(Get-BrickVersions -Config $config -Brick 'harness' -Latest 'v0.8.0')
         $rows.Etat | Should -Be 'retard mineur', 'retard mineur'
         Should -Invoke Get-LatestTag -ModuleName Services -Times 0 -Exactly
+    }
+}
+
+Describe 'Get-RepoAudit et Open-PackageIssue' {
+    BeforeAll {
+        $global:ServicesTestsFakeGh = -not (Get-Command gh -ErrorAction SilentlyContinue)
+        if ($global:ServicesTestsFakeGh) { function global:gh { } }
+        function New-AuditRepo([string[]] $Before, [string] $Tag, [string[]] $After, [string] $Release) {
+            $dir = Join-Path $TestDrive "audit-$([guid]::NewGuid())"
+            git init -q -b main $dir
+            git -C $dir config user.name t; git -C $dir config user.email t@example.invalid; git -C $dir config commit.gpgsign false
+            if ($Release) { Set-Content (Join-Path $dir 'release.json') $Release; git -C $dir add -A }
+            foreach ($subject in $Before) { git -C $dir commit -q --allow-empty -m $subject }
+            if ($Tag) { git -C $dir tag $Tag }
+            foreach ($subject in $After) { git -C $dir commit -q --allow-empty -m $subject }
+            git -C $dir update-ref refs/remotes/origin/main main
+            $dir
+        }
+        # Ce que gh répond, par commande ; $null : la commande échoue.
+        $answers = @{}
+        Mock gh -ModuleName Services {
+            $key = "$($args[0]) $($args[1])"
+            if ($key -eq 'run list') { $key += " $($args[$args.IndexOf('--workflow') + 1])" }
+            $global:LASTEXITCODE = [int] ($null -eq $answers[$key])
+            $answers[$key]
+        }
+        function Get-Line($Rows, [string] $Item) { ($Rows | Where-Object Controle -eq $Item | ForEach-Object { "$($_.Etat) $($_.Detail)" }) -join ' / ' }
+    }
+    BeforeEach {
+        $answers.Clear()
+        $answers['workflow list'] = '[]'; $answers['pr list'] = '[]'; $answers['issue list'] = '[]'
+    }
+    AfterAll {
+        if ($global:ServicesTestsFakeGh) { Remove-Item -Path Function:\gh }
+        Remove-Variable -Name ServicesTestsFakeGh -Scope Global
+    }
+
+    It 'rend une ligne par contrôle, même sans rien à lire : <Empty>' -ForEach @(@{ Empty = '[]' }, @{ Empty = '' }) {
+        $answers['workflow list'] = $Empty; $answers['pr list'] = $Empty
+        $rows = Get-RepoAudit -Slug 'o/r' -Path (New-AuditRepo 'feat: a (#1)') -Branch main
+        $rows.Controle -join ' ' | Should -Be 'versions CI publication PR commits'
+        $rows.Etat | Select-Object -Unique | Should -Be 'OK'
+        Get-Line $rows 'publication' | Should -Be 'OK aucun tag'
+        Get-Line $rows 'CI' | Should -Be 'OK aucun passage sur main'
+    }
+    It 'lit le dernier passage terminé de chaque workflow, et nomme celui qui échoue' {
+        $answers['workflow list'] = '[{"id":1,"name":"checks"},{"id":2,"name":"publish"},{"id":3,"name":"jamais"}]'
+        $answers['run list 1'] = '[{"conclusion":"success","url":"u1"}]'
+        $answers['run list 2'] = '[{"conclusion":"failure","url":"u2"}]'
+        $answers['run list 3'] = '[]'
+        $repo = New-AuditRepo 'feat: a (#1)'
+        Get-Line (Get-RepoAudit -Slug 'o/r' -Path $repo -Branch main) 'CI' | Should -Be 'WARN publish : failure u2'
+        $answers['run list 2'] = '[{"conclusion":"skipped","url":"u2"}]'
+        Get-Line (Get-RepoAudit -Slug 'o/r' -Path $repo -Branch main) 'CI' | Should -Be 'OK checks, publish'
+    }
+    It 'met en échec ce que GitHub ne rend pas, sans arrêter les autres contrôles' {
+        $answers['workflow list'] = $null; $answers['pr list'] = $null
+        $rows = Get-RepoAudit -Slug 'o/r' -Path (New-AuditRepo 'feat: a (#1)') -Branch main
+        Get-Line $rows 'CI' | Should -BeLike 'FAIL*'
+        Get-Line $rows 'PR' | Should -BeLike 'FAIL*'
+        Get-Line $rows 'commits' | Should -BeLike 'OK*'
+        $answers['workflow list'] = '[{"id":1,"name":"checks"}]'
+        Get-Line (Get-RepoAudit -Slug 'o/r' -Path (New-AuditRepo 'feat: a (#1)') -Branch main) 'CI' | Should -BeLike 'FAIL checks : illisible'
+    }
+    It 'signale les PR sans issue, sauf celles de Renovate' {
+        $answers['pr list'] = '[{"number":4,"headRefName":"renovate/x","closingIssuesReferences":[]},{"number":5,"headRefName":"feature/1-a","closingIssuesReferences":[{"number":1}]}]'
+        $repo = New-AuditRepo 'feat: a (#1)'
+        Get-Line (Get-RepoAudit -Slug 'o/r' -Path $repo -Branch main) 'PR' | Should -Be 'INFO 2 ouverte(s) : #4, #5'
+        $answers['pr list'] = '[{"number":6,"headRefName":"x","closingIssuesReferences":[]}]'
+        Get-Line (Get-RepoAudit -Slug 'o/r' -Path $repo -Branch main) 'PR' | Should -Be 'WARN 1 ouverte(s) : #6 ; sans issue liée : #6'
+    }
+    It 'compte les commits et juge leurs titres depuis la dernière version seulement' {
+        $repo = New-AuditRepo 'vieux titre' 'v1.0.0' 'feat: b (#2)', 'mauvais titre'
+        $rows = Get-RepoAudit -Slug 'o/r' -Path $repo -Branch main
+        Get-Line $rows 'publication' | Should -Be 'INFO 2 commit(s) depuis v1.0.0'
+        Get-Line $rows 'commits' | Should -Be 'WARN 1 hors convention (depuis v1.0.0) : mauvais titre'
+        (Get-RepoAudit -Slug 'o/r' -Path $repo -Branch main -Kind 'ideas').Controle | Should -Not -Contain 'commits'
+    }
+    It 'suit chaque paquet de libs par son propre tag et son dossier' {
+        $repo = New-AuditRepo 'feat: a (#1)' 'ui-v0.1.0' @() '{ "packages": { "ui": { "path": "node/ui" }, "hosting": { "path": "dotnet/h" } } }'
+        New-Item -ItemType Directory -Force (Join-Path $repo 'node' 'ui') | Out-Null
+        Set-Content (Join-Path $repo 'node' 'ui' 'a.txt') 'x'
+        git -C $repo add -A; git -C $repo commit -q -m 'feat: b (#2)'; git -C $repo update-ref refs/remotes/origin/main main
+        Get-Line (Get-RepoAudit -Slug 'o/libs' -Path $repo -Branch main) 'publication' | Should -Be 'INFO hosting : jamais publié / INFO ui : 1 commit(s) depuis ui-v0.1.0'
+    }
+    It 'met une version inconnue en échec, à côté des retards' {
+        $versions = [pscustomobject]@{ Brique = 'harness'; Installee = 'v0.7.0'; Derniere = 'v0.8.0'; Etat = 'retard mineur' }, [pscustomobject]@{ Brique = 'react'; Installee = 'v0.6.1'; Derniere = $null; Etat = 'inconnu' }
+        Get-Line (Get-RepoAudit -Slug 'o/r' -Path (New-AuditRepo 'feat: a (#1)') -Branch main -Versions $versions) 'versions' |
+            Should -Be 'FAIL version inconnue, installée ou publiée : react / WARN harness v0.7.0 : retard mineur (v0.8.0)'
+    }
+    It 'ouvre une issue une seule fois, et jamais en aperçu : <Label>' -ForEach @(
+        @{ Label = 'aucune du même titre'; Known = '[{"title":"Autre","url":"u"}]'; State = 'ouverte'; Created = 1 }
+        @{ Label = 'déjà ouverte'; Known = '[{"title":"paquet cassé","url":"u9"}]'; State = 'déjà ouverte'; Created = 0 }
+        @{ Label = 'issues illisibles'; Known = $null; State = 'illisible'; Created = 0 }
+        @{ Label = 'aperçu'; Known = '[]'; State = 'à ouvrir'; Created = 0; Preview = $true }
+    ) {
+        $answers['issue list'] = $Known; $answers['issue create'] = 'https://github.com/o/r/issues/1'
+        $uses = [pscustomobject]@{ Fichier = 'package.json'; Version = '1.0.0' }
+        (Open-PackageIssue -Slug 'o/r' -Package 'p' -Title 'Paquet cassé' -Body 'Corps.' -Uses $uses -WhatIf:([bool] $Preview)).Etat | Should -Be $State
+        Should -Invoke gh -ModuleName Services -Times $Created -Exactly -ParameterFilter { "$args" -match '(?s)^issue create.*--title Paquet cassé --label bug.*Corps\..*`package\.json` : 1\.0\.0' }
     }
 }
 
@@ -826,7 +941,7 @@ Describe 'Select-SyncTarget' {
         $sync = Select-SyncTarget -Versions $versions
         $sync.Targets.Depot | Should -Be 'a'
         $sync.Blind.Depot | Should -Be 'c'
-        $sync.Blind.Detail | Should -BeLike 'version de react inconnue*'
+        $sync.Blind.Detail | Should -BeLike 'react : version inconnue*.copier-answers.react.yml*'
         # Un échec pour de vrai, pas dans un aperçu.
         Test-SyncFailed $sync.Blind | Should -BeTrue
         Test-SyncFailed $sync.Blind -Preview | Should -BeFalse

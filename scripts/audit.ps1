@@ -6,15 +6,17 @@
 .DESCRIPTION
     Pour chaque dépôt actif de repos.yaml, sur sa branche par défaut de GitHub :
       - versions    : harness et templates en retard sur leur dernier tag (comme harness-status.ps1) ;
-      - CI          : dernier passage de chaque workflow, en échec ou non ;
-      - publication : commits arrivés depuis la dernière version ;
+      - CI          : dernier passage terminé de chaque workflow, en échec ou non ;
+      - publication : commits arrivés depuis la dernière version (dans libs, paquet par paquet) ;
       - PR          : PR ouvertes, et celles qui ne sont liées à aucune issue (hors Renovate) ;
-      - commits     : messages hors convention depuis la dernière version (30 au plus ; pas dans project-ideas).
+      - commits     : messages hors convention depuis la dernière version, ou les derniers sans tag (30 au plus ; pas dans
+                      project-ideas).
 
     Avec -Package, liste plutôt les dépôts qui déclarent un paquet npm ou NuGet, et la version demandée.
 
-    Lecture seule, sauf -IssueTitle. Les failles connues (CVE) ne sont pas vérifiées. L'état des postes et des fichiers du
-    harness, c'est harness-doctor.ps1.
+    Un contrôle illisible est un FAIL, et n'arrête pas les autres. Rien n'est écrit sur GitHub sans -IssueTitle ; dans les
+    dépôts locaux, seuls git fetch et ses tags passent. Les failles connues (CVE) ne sont pas vérifiées. L'état des postes
+    et des fichiers du harness, c'est harness-doctor.ps1.
 
 .PARAMETER Name
     Dépôts à examiner. Par défaut, tous les dépôts actifs.
@@ -78,62 +80,20 @@ if ($Package) {
     $uses | Format-Table Depot, Version, Fichier -AutoSize | Out-Host
     if (-not $IssueTitle) { exit ([int] ($rows.Count -gt 0)) }
 
-    $failed = $rows.Count -gt 0
-    foreach ($group in $uses | Group-Object Depot) {
-        $slug = "$($config.owner)/$($group.Name)"
-        $open = gh issue list --repo $slug --state open --limit 500 --json title,url | ConvertFrom-Json
-        if ($LASTEXITCODE -ne 0) { Write-Host "$slug : issues illisibles." -ForegroundColor Red; $failed = $true; continue }
-        $known = @($open | Where-Object title -ceq $IssueTitle)
-        if ($known) { Write-Host "$slug : déjà ouverte, $($known[0].url)"; continue }
-        if (-not $PSCmdlet.ShouldProcess($slug, "issue « $IssueTitle »")) { continue }
-        $files = ($group.Group | ForEach-Object { "- ``$($_.Fichier)`` : $($_.Version)" }) -join "`n"
-        $url = gh issue create --repo $slug --title $IssueTitle --label bug --body "$IssueBody`n`n## Où ``$Package`` est déclaré`n`n$files".Trim()
-        if ($LASTEXITCODE -ne 0) { Write-Host "$slug : issue refusée." -ForegroundColor Red; $failed = $true } else { Write-Host "$slug : $url" -ForegroundColor Green }
-    }
-    exit ([int] $failed)
+    $issues = @(foreach ($group in $uses | Group-Object Depot) {
+            Open-PackageIssue -Slug "$($config.owner)/$($group.Name)" -Package $Package -Title $IssueTitle -Body $IssueBody -Uses $group.Group -WhatIf:$WhatIfPreference
+        })
+    $issues | Format-Table Depot, Etat, Detail -AutoSize -Wrap | Out-Host
+    exit ([int] ($rows.Count -gt 0 -or [bool] ($issues | Where-Object Etat -in 'refusée', 'illisible')))
 }
 
 # --- L'état de chaque dépôt -----------------------------------------------------------
-$versions = @(Get-BrickVersions -Config @{ repos = $repos })
-foreach ($repo in $repos | Where-Object { $heads.ContainsKey($_.name) }) {
-    $slug = "$($config.owner)/$($repo.name)"
-    $ref = "origin/$($heads[$repo.name])"
-
-    $mine = @($versions | Where-Object Depot -eq $repo.name)
-    $late = @($mine | Where-Object Etat -ne 'à jour')
-    if ($late) { Add-Row $repo.name 'versions' 'WARN' (($late | ForEach-Object { "$($_.Brique) $($_.Installee) : $($_.Etat) ($($_.Derniere))" }) -join ', ') }
-    elseif ($mine) { Add-Row $repo.name 'versions' 'OK' (($mine | ForEach-Object { "$($_.Brique) $($_.Installee)" }) -join ', ') }
-
-    $runs = gh run list --repo $slug --branch $heads[$repo.name] --limit 50 --json workflowName,conclusion,status,url | ConvertFrom-Json
-    if ($LASTEXITCODE -ne 0) { Add-Row $repo.name 'CI' 'FAIL' 'passages illisibles' }
-    elseif ($runs) {
-        # La liste va du plus récent au plus ancien : le premier passage terminé de chaque workflow.
-        $last = @($runs | Where-Object status -eq 'completed' | Group-Object workflowName | ForEach-Object { $_.Group[0] })
-        $red = @($last | Where-Object conclusion -notin 'success', 'skipped', 'neutral')
-        if ($red) { Add-Row $repo.name 'CI' 'WARN' (($red | ForEach-Object { "$($_.workflowName) : $($_.conclusion) $($_.url)" }) -join ', ') }
-        elseif ($last) { Add-Row $repo.name 'CI' 'OK' ($last.workflowName -join ', ') }
-    }
-
-    $tag = git -C $repo.fullPath describe --tags --abbrev=0 $ref 2>$null
-    $range = $tag ? "$tag..$ref" : $ref
-    if ($tag) {
-        $count = [int] (git -C $repo.fullPath rev-list --count --no-merges $range)
-        Add-Row $repo.name 'publication' ($count ? 'INFO' : 'OK') ($count ? "$count commit(s) depuis $tag" : "tout est dans $tag")
-    }
-
-    $prs = gh pr list --repo $slug --state open --limit 100 --json number,headRefName,closingIssuesReferences | ConvertFrom-Json
-    if ($LASTEXITCODE -ne 0) { Add-Row $repo.name 'PR' 'FAIL' 'PR illisibles' }
-    elseif ($prs) {
-        $alone = @($prs | Where-Object { $_.headRefName -notlike 'renovate/*' -and -not $_.closingIssuesReferences })
-        $list = ($prs | ForEach-Object { "#$($_.number)" }) -join ', '
-        if ($alone) { Add-Row $repo.name 'PR' 'WARN' "$($prs.Count) ouverte(s) : $list ; sans issue liée : $(($alone | ForEach-Object { "#$($_.number)" }) -join ', ')" }
-        else { Add-Row $repo.name 'PR' 'INFO' "$($prs.Count) ouverte(s) : $list" }
-    }
-
-    $subjects = @(git -C $repo.fullPath log --no-merges --max-count=30 --format=%s $range)
-    # Les idées se commitent sans issue.
-    $bad = @($subjects | Where-Object { $repo.kind -ne 'ideas' } | Where-Object { -not (Test-CommitSubject $_) })
-    if ($bad) { Add-Row $repo.name 'commits' 'WARN' "$($bad.Count) hors convention : $(($bad | Select-Object -First 3) -join ' | ')" }
+$read = @($repos | Where-Object { $heads.ContainsKey($_.name) })
+$refs = @{}
+foreach ($repo in $read) { $refs[$repo.name] = "origin/$($heads[$repo.name])" }
+$versions = @(Get-BrickVersions -Config @{ repos = $read } -Refs $refs)
+foreach ($repo in $read) {
+    foreach ($row in Get-RepoAudit -Slug "$($config.owner)/$($repo.name)" -Path $repo.fullPath -Branch $heads[$repo.name] -Kind $repo.kind -Versions @($versions | Where-Object Depot -eq $repo.name)) { $rows.Add($row) }
 }
 $rows | Format-Table Depot, Controle, Etat, Detail -AutoSize -Wrap | Out-Host
 $warn = @($rows | Where-Object Etat -eq 'WARN').Count
