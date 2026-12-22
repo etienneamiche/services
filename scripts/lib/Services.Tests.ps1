@@ -819,13 +819,20 @@ Describe 'Select-SyncTarget' {
     BeforeAll {
         $versions = @(
             [pscustomobject]@{ Depot = 'a'; Etat = 'retard mineur' }, [pscustomobject]@{ Depot = 'b'; Etat = 'à jour' }
-            [pscustomobject]@{ Depot = 'c'; Etat = 'inconnu' }, [pscustomobject]@{ Depot = 'd'; Etat = 'en avance' }
+            [pscustomobject]@{ Depot = 'c'; Brique = 'react'; Etat = 'inconnu' }, [pscustomobject]@{ Depot = 'd'; Etat = 'en avance' }
         )
     }
     It 'prend les retards, et met à part une version inconnue sans arrêter les autres' {
         $sync = Select-SyncTarget -Versions $versions
         $sync.Targets.Depot | Should -Be 'a'
         $sync.Blind.Depot | Should -Be 'c'
+        $sync.Blind.Detail | Should -BeLike 'version de react inconnue*'
+        # Un échec pour de vrai, pas dans un aperçu.
+        Test-SyncFailed $sync.Blind | Should -BeTrue
+        Test-SyncFailed $sync.Blind -Preview | Should -BeFalse
+        Test-SyncFailed ([pscustomobject]@{ Etat = 'arrêté' }) -Preview | Should -BeTrue
+        Test-SyncFailed ([pscustomobject]@{ Etat = 'PR ouverte' }) | Should -BeFalse
+        Test-SyncFailed @() | Should -BeFalse
     }
     It 'force les dépôts nommés, sauf une version inconnue' {
         $sync = Select-SyncTarget -Versions $versions -Name b, c
@@ -992,6 +999,11 @@ Describe 'Invoke-RepoSync' {
                 $ids = 'base', 'nous', 'eux' | ForEach-Object { $_ | git -C $path hash-object -w --stdin }
                 "0 $('0' * 40)`ta.txt`n100644 $($ids[0]) 1`ta.txt`n100644 $($ids[1]) 2`ta.txt`n100644 $($ids[2]) 3`ta.txt" | git -C $path update-index --index-info
                 'Résumé.'
+            } }
+        @{ Label = 'conflit, sans résumé (templates)'; Detail = '*conflits à résoudre*a.txt*'; Update = {
+                param($path)
+                $ids = 'base', 'nous', 'eux' | ForEach-Object { $_ | git -C $path hash-object -w --stdin }
+                "0 $('0' * 40)`ta.txt`n100644 $($ids[0]) 1`ta.txt`n100644 $($ids[1]) 2`ta.txt`n100644 $($ids[2]) 3`ta.txt" | git -C $path update-index --index-info
             } }
     ) {
         $sync = New-SyncRepo

@@ -10,7 +10,8 @@
       2. contrôle des fichiers du harness : un fichier modifié à la main (et commité) ou absent arrête ce dépôt ;
       3. copier update vers la version visée ; le conflit sans objet du manifeste est résolu (Resolve-ManifestConflict) ;
       4. le doctor du dépôt, hors réseau ;
-      5. commit (le pre-commit du dépôt tourne), push, issue et PR, puis suppression du worktree.
+      5. commit (le pre-commit du dépôt tourne), push, issue et PR ; contrôles du dépôt (checks.yml)
+         lancés sur la PR ; puis suppression du worktree.
 
     Ne fusionne jamais : chaque PR passe par la revue auditor et ta validation.
     Les dépôts passent l'un après l'autre : deux copier update simultanés se disputent le cache de Copier.
@@ -54,7 +55,7 @@ $sync = Select-SyncTarget -Versions $versions -Name $Name
 if (-not $sync.Targets -and -not $sync.Blind) { Write-Host 'Aucun dépôt en retard sur cette version du harness.' -ForegroundColor Green; exit 0 }
 
 $results = @(
-    foreach ($row in $sync.Blind) { [pscustomobject]@{ Depot = $row.Depot; Etat = 'arrêté'; Detail = 'version du harness inconnue, installée ou publiée : vérifier .copier-answers.harness.yml' } }
+    $sync.Blind
     foreach ($target in $sync.Targets) {
         $repo = $config.repos | Where-Object name -eq $target.Depot
         $to = $target.Derniere
@@ -74,4 +75,4 @@ $results = @(
     }
 )
 if ($results) { $results | Format-Table Depot, Etat, Detail -AutoSize -Wrap | Out-Host }
-exit ([int] [bool] ($results | Where-Object Etat -eq 'arrêté'))
+exit ([int] (Test-SyncFailed $results -Preview:$WhatIfPreference))

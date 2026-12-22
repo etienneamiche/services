@@ -8,7 +8,7 @@
       1. un worktree Git dans .worktrees/<app>, sur une branche partie de la branche par défaut de GitHub : le dossier de
          travail de l'app n'est jamais touché ;
       2. copier update de chaque brique en retard, avec les réponses de liaison d'update-project.ps1, dont tous les refus
-         valent ici aussi ; puis pnpm install, pour suivre le package.json ;
+         valent ici aussi ; puis pnpm install si le front a changé, pour suivre son package.json ;
       3. le doctor de l'app, hors réseau ;
       4. commit, push, issue et PR, puis les contrôles de l'app (checks.yml) sur la PR.
 
@@ -46,7 +46,7 @@ $sync = Select-SyncTarget -Versions $versions -Name $Name
 if (-not $sync.Targets -and -not $sync.Blind) { Write-Host 'Aucune app en retard sur ses templates.' -ForegroundColor Green; exit 0 }
 
 $results = @(
-    foreach ($row in $sync.Blind) { [pscustomobject]@{ Depot = $row.Depot; Etat = 'arrêté'; Detail = "version de $($row.Brique) inconnue, installée ou publiée : vérifier son fichier de réponses" } }
+    $sync.Blind
     foreach ($group in $sync.Targets | Group-Object Depot) {
         $app = $group.Name
         $repo = $config.repos | Where-Object name -eq $app
@@ -60,4 +60,4 @@ $results = @(
     }
 )
 if ($results) { $results | Format-Table Depot, Etat, Detail -AutoSize -Wrap | Out-Host }
-exit ([int] [bool] ($results | Where-Object Etat -eq 'arrêté'))
+exit ([int] (Test-SyncFailed $results -Preview:$WhatIfPreference))

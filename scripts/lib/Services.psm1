@@ -397,8 +397,8 @@ function Get-PackageUses {
 
 function Invoke-RepoSync {
     # Prépare une mise à jour dans un worktree à part et l'ouvre en PR : le dossier de travail du dépôt n'est pas touché.
-    # $Update reçoit le chemin du worktree, y fait les changements et rend le résumé de la PR (une chaîne) ; il lève une
-    # erreur pour refuser. Rend Depot, Etat ('PR ouverte', 'déjà proposé', 'rien à faire', 'arrêté') et Detail. Un arrêt
+    # $Update reçoit le chemin du worktree, y fait les changements et rend le résumé de la PR (une chaîne), ou
+    # rien s'il s'arrête sur un conflit ; il lève une erreur pour refuser. Rend Depot, Etat ('PR ouverte', 'déjà proposé', 'rien à faire', 'arrêté') et Detail. Un arrêt
     # après la mise à jour garde le worktree, pour finir à la main ; un arrêt avant ne laisse rien.
     param(
         [Parameter(Mandatory)] [string] $Slug,
@@ -432,7 +432,8 @@ function Invoke-RepoSync {
         $null = & $run 'worktree prune' { git -C $RepoPath worktree prune }
         $null = & $run 'worktree' { git -C $RepoPath worktree add --quiet --no-track -b $Branch $Worktree "origin/$base" }
         $created = $true
-        $summary = @(& $Update $Worktree)[-1]
+        # -Update ne rend rien quand il s'arrête sur un conflit, que l'on signale plus bas.
+        $summary = & $Update $Worktree | Select-Object -Last 1
         $keep = $true
         $changes = Get-ProjectChanges -Path $Worktree
         if ($changes.Conflicts) { return & $row 'arrêté' "conflits à résoudre dans $Worktree : $($changes.Conflicts -join ', ')" }
@@ -483,13 +484,21 @@ function Invoke-RepoSync {
 function Select-SyncTarget {
     # Trie les lignes de Get-BrickVersions pour une propagation : Targets, à mettre à jour (en retard, ou nommées par -Name),
     # et Blind, dont la version installée ou publiée est inconnue. Une ligne de Blind ne se met pas à jour, mais n'empêche
-    # pas les autres.
+    # pas les autres : elle a déjà la forme d'un résultat d'Invoke-RepoSync.
     param([Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Versions, [string[]] $Name)
     $mine = @($Versions | Where-Object { -not $Name -or $_.Depot -in $Name })
     [pscustomobject]@{
         Targets = @($mine | Where-Object { $_.Etat -like 'retard*' -or ($Name -and $_.Etat -ne 'inconnu') })
-        Blind   = @($mine | Where-Object Etat -eq 'inconnu')
+        Blind   = @($mine | Where-Object Etat -eq 'inconnu' | ForEach-Object {
+                [pscustomobject]@{ Depot = $_.Depot; Etat = 'mis de côté'; Detail = "version de $($_.Brique) inconnue, installée ou publiée : vérifier son fichier de réponses" }
+            })
     }
+}
+
+function Test-SyncFailed {
+    # Une propagation a-t-elle échoué ? Un aperçu n'a rien tenté : une version inconnue ne le met pas en échec.
+    param([AllowNull()] [AllowEmptyCollection()] [object[]] $Results, [switch] $Preview)
+    [bool] ($Results | Where-Object { $_.Etat -eq 'arrêté' -or ($_.Etat -eq 'mis de côté' -and -not $Preview) })
 }
 
 function Get-TemplateSync {
@@ -1157,6 +1166,6 @@ function Set-DevSecret {
 }
 
 Export-ModuleMember -Function Get-ServicesRoot, Read-ReposConfig, Update-SessionPath, Get-ToolVersion, Get-UpgradeHint,
-    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Get-LatestTag, Compare-BrickVersion, Get-BrickVersions, Test-CommitSubject, Get-PackageUses, Select-SyncTarget, Get-TemplateSync, Invoke-TemplateUpdate, Invoke-RepoSync, Resolve-AddTarget, Get-AddPlan, Update-RepoEntryText, Get-ProjectChanges, Get-HarnessDrift, Resolve-ManifestConflict, Assert-NoConflict, Invoke-CopierUpdate, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
+    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Get-LatestTag, Compare-BrickVersion, Get-BrickVersions, Test-CommitSubject, Get-PackageUses, Select-SyncTarget, Test-SyncFailed, Get-TemplateSync, Invoke-TemplateUpdate, Invoke-RepoSync, Resolve-AddTarget, Get-AddPlan, Update-RepoEntryText, Get-ProjectChanges, Get-HarnessDrift, Resolve-ManifestConflict, Assert-NoConflict, Invoke-CopierUpdate, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
     New-DevSecretValue, Get-DevSecretKeys, Get-DevSecretEntries, Read-DevSecretValue, Assert-DevSecretTarget, Set-DevSecret,
     Get-DeclaredFrontPort, Get-DeclaredBackPort, Get-DeclaredDbPort, Get-PortUsage, Get-NextPortBlock, Get-ProjectPorts, Test-PortRegistry
