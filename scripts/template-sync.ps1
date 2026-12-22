@@ -38,49 +38,26 @@ $WhatIfPreference = $whatIf
 $missing = @('git', 'copier', 'gh', 'pnpm' | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) })
 if ($missing) { Write-Host "Outils absents : $($missing -join ', '). Lancer scripts/setup-workstation.ps1." -ForegroundColor Red; exit 1 }
 
-$versions = @(Get-BrickVersions -Config $config | Where-Object Brique -ne 'harness')
+$apps = @{ repos = @($config.repos | Where-Object { $_.kind -eq 'app' }) }
+$versions = @(Get-BrickVersions -Config $apps | Where-Object Brique -ne 'harness')
 $unknown = @($Name | Where-Object { $_ -and $_ -notin $versions.Depot })
 if ($unknown) { Write-Host "Apps inconnues, inactives ou sans brique de template : $($unknown -join ', ')." -ForegroundColor Red; exit 1 }
-$blind = @($versions | Where-Object { (-not $Name -or $_.Depot -in $Name) -and $_.Etat -eq 'inconnu' })
-if ($blind) { Write-Host "Version inconnue, installée ou publiée : $(($blind | ForEach-Object { "$($_.Depot) ($($_.Brique))" }) -join ', '). Vérifier le fichier de réponses de la brique." -ForegroundColor Red; exit 1 }
-$late = @($versions | Where-Object { (-not $Name -or $_.Depot -in $Name) -and ($Name -or $_.Etat -like 'retard*') } | Group-Object Depot)
-if (-not $late) { Write-Host 'Aucune app en retard sur ses templates.' -ForegroundColor Green; exit 0 }
+$sync = Select-SyncTarget -Versions $versions -Name $Name
+if (-not $sync.Targets -and -not $sync.Blind) { Write-Host 'Aucune app en retard sur ses templates.' -ForegroundColor Green; exit 0 }
 
-$results = foreach ($group in $late) {
-    $app = $group.Name
-    $repo = $config.repos | Where-Object name -eq $app
-    $slug = "$($config.owner)/$app"
-    $title = "Templates : $(($group.Group | ForEach-Object { "$($_.Brique) $($_.Derniere)" }) -join ', ')"
-    $branch = "chore/templates-$(($group.Group | ForEach-Object { "$($_.Brique)-$($_.Derniere)" }) -join '-')"
-    $moves = ($group.Group | ForEach-Object { "$($_.Brique) $($_.Installee) → $($_.Derniere)" }) -join ', '
-    if (-not $PSCmdlet.ShouldProcess($slug, "$moves : branche $branch, issue et PR")) { continue }
-    Write-Host "`n→ $app : $moves" -ForegroundColor Cyan
-    Invoke-RepoSync -Slug $slug -RepoPath $repo.fullPath -Worktree (Join-Path $root '.worktrees' $app) -Branch $branch `
-        -Title $title -Subject "chore(templates): update $(($group.Group | ForEach-Object { "$($_.Brique) to $($_.Derniere)" }) -join ' and ')" -Update {
-        param($path)
-        # Versions, réponses et refus se lisent dans le worktree : le dossier de travail peut être en retard sur GitHub.
-        $state = Resolve-ProjectState -Name $app -Config $config -Path $path
-        $plan = @(Get-UpdatePlan -State $state | Where-Object Brick -ne 'harness')
-        $refusal = Get-UpdateRefusal -Plan $plan
-        if ($refusal) { throw $refusal }
-        foreach ($step in $plan) {
-            $target = $group.Group | Where-Object Brique -eq $step.Brick
-            if (-not $target) { continue }
-            Invoke-CopierUpdate -Path $path -Dir (Join-Path $path $step.Dir) -Answers $step.Answers -Data $step.Data -Ref $target.Derniere
-        }
-        # Un conflit dans package.json rendrait l'installation impossible : Invoke-RepoSync s'arrêtera sur lui.
-        if ($state.Archi.Frontend -eq 'react' -and -not (Get-ProjectChanges -Path $path).Conflicts) {
-            $out = pnpm --dir (Join-Path $path 'frontend') install --no-frozen-lockfile 2>&1 | Out-String
-            if ($LASTEXITCODE -ne 0) { throw "pnpm install : $($out.Trim())" }
-        }
-        $lines = $group.Group | ForEach-Object {
-            $source = $state.Bricks[$_.Brique]._src_path -replace '^gh:', 'https://github.com/'
-            "- $($_.Brique) : $($state.Bricks[$_.Brique]._commit) → $($_.Derniere) ([notes de version]($source/releases/tag/$($_.Derniere)))"
-        }
-        "Mise à jour des templates de l'app, par ``copier update`` :`n`n$($lines -join "`n")"
+$results = @(
+    foreach ($row in $sync.Blind) { [pscustomobject]@{ Depot = $row.Depot; Etat = 'arrêté'; Detail = "version de $($row.Brique) inconnue, installée ou publiée : vérifier son fichier de réponses" } }
+    foreach ($group in $sync.Targets | Group-Object Depot) {
+        $app = $group.Name
+        $repo = $config.repos | Where-Object name -eq $app
+        $slug = "$($config.owner)/$app"
+        $bricks = @($group.Group)
+        $offer = Get-TemplateSync -Bricks $bricks
+        if (-not $PSCmdlet.ShouldProcess($slug, "$($offer.Moves) : branche $($offer.Branch), issue et PR")) { continue }
+        Write-Host "`n→ $app : $($offer.Moves)" -ForegroundColor Cyan
+        Invoke-RepoSync -Slug $slug -RepoPath $repo.fullPath -Worktree (Join-Path $root '.worktrees' $app) -Branch $offer.Branch `
+            -Title $offer.Title -Subject $offer.Subject -Update { param($path) Invoke-TemplateUpdate -Path $path -Name $app -Config $config -Bricks $bricks }
     }
-}
-if ($WhatIfPreference) { exit 0 }
-
-$results | Format-Table Depot, Etat, Detail -AutoSize -Wrap | Out-Host
+)
+if ($results) { $results | Format-Table Depot, Etat, Detail -AutoSize -Wrap | Out-Host }
 exit ([int] [bool] ($results | Where-Object Etat -eq 'arrêté'))

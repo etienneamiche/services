@@ -339,7 +339,7 @@ Les images de base, les actions GitHub, les charts et la fusion automatique des 
 
 ### 8.4 Le harness
 Les deux mécanismes à la fois :
-- **en push** : `harness-sync.ps1` lance `copier update` et ouvre une PR `chore/harness-vX.Y.Z` par dépôt, liée à son issue. Il travaille dans un *worktree* (`services/.worktrees/<dépôt>`), sans toucher au dossier de travail. Un conflit réel, un fichier du harness modifié à la main et commité, ou un doctor en échec arrête ce dépôt seulement, sans PR. Rien n'est fusionné ;
+- **en push** : `harness-sync.ps1` lance `copier update` et ouvre une PR `chore/harness-vX.Y.Z` par dépôt, liée à son issue (label `harness-update`, commun aux deux propagations), et lance les contrôles du dépôt (`checks.yml`) sur la PR. Il travaille dans un *worktree* (`services/.worktrees/<dépôt>`), sans toucher au dossier de travail. Un conflit réel, un fichier du harness modifié à la main et commité, ou un doctor en échec arrête ce dépôt seulement, sans PR. Rien n'est fusionné ;
 - **en pull** : un job CI `harness-check` signale le retard, sans faire échouer le build.
 
 ---
@@ -491,8 +491,8 @@ Objectif : mettre aux normes un site développé à côté, **sans tout refaire*
 | `harness-doctor.ps1` | Diagnostic complet du poste, de la racine (ports locaux compris) et de chaque dépôt, avec autotests des hooks (§18) |
 | `build-catalog.ps1` | Régénère le catalogue de l'architecte (§5) |
 | `harness-status.ps1` | Tableau des versions (harness et templates) de chaque dépôt, comparées aux derniers tags (`-Late` : les retards seulement) |
-| `harness-sync.ps1` | Propage une version du harness (§8.4) : une branche, une issue et une PR par dépôt en retard, sans fusionner. `-Name` force un dépôt dont la copie locale paraît à jour. `-WhatIf` montre les dépôts concernés |
-| `template-sync.ps1` | Propage les templates (§8.3) : une branche, une issue et une PR par app dont une brique est en retard, contrôles de l'app lancés sur la PR, sans fusionner. Le harness passe par `harness-sync.ps1` |
+| `harness-sync.ps1` | Propage une version du harness (§8.4) : une branche, une issue et une PR par dépôt en retard, contrôles du dépôt lancés sur la PR, sans fusionner. `-Name` force un dépôt dont la copie locale paraît à jour. `-WhatIf` montre les dépôts concernés |
+| `template-sync.ps1` | Propage les templates (§8.3) : une branche, une issue et une PR par app dont une brique est en retard, contrôles de l'app lancés sur la PR, sans fusionner. `-Name` et `-WhatIf` comme `harness-sync.ps1`. Le harness passe par `harness-sync.ps1` |
 | `release-lib.ps1` | Tague un paquet de `libs` (`ui-v1.2.0`…), déclaré dans `libs/release.json`, à la version de son manifeste et sur `origin/main` seulement. La CI le publie sur son registre : npm, nuget.org, ou GHCR pour une image (`migrator`) |
 | `audit.ps1` | État de chaque dépôt sur sa branche par défaut : versions en retard, CI, commits non publiés, PR ouvertes ou sans issue, messages de commit. `-Package <nom>` liste les dépôts qui déclarent un paquet npm ou NuGet ; `-IssueTitle` y ouvre une issue `bug`. La version déployée s'y ajoutera avec la première app exposée. Les CVE ne sont pas vérifiées |
 
