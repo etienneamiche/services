@@ -292,7 +292,7 @@ Release **v0.3.0**.
   - le passage du lundi de Renovate n'a pas encore tourné sur son horaire (premier le 2026-12-21) : ses PR ont été éprouvées par des lancements à la main ;
   - GHCR refuse le premier envoi d'un nouveau paquet : il a fallu relancer trois fois les images de `demo-stack`. À corriger dans le workflow du harness avant la prochaine app ;
   - pnpm 12 attend, dans `libs` et `template-react` ensemble ;
-  - les conventions annoncent `scripts/test.ps1`, `lint.ps1` et `build.ps1`, que le harness ne livre pas. À trancher avec le tri des issues `harness-update` ([#68](https://github.com/etienneamiche/services/issues/68)) ;
+  - les conventions annoncent `scripts/test.ps1`, `lint.ps1` et `build.ps1`, que le harness ne livre pas. Tranché en phase 8 (harness v0.8.0) : ils sont propres au projet, et facultatifs ;
   - `age` manque sur le poste principal. Le doctor s'arrêtait net sur ce cas au lieu de le signaler : c'est corrigé.
 - **Leçons** :
   - un test vert sous Windows ne prouve rien sous Linux : Hosting 0.4.0 n'a jamais été publiée, à cause d'un avertissement que l'hôte n'écrit que sous Linux ;

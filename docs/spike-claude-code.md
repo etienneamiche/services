@@ -1,6 +1,6 @@
 # Spike — hypothèses Claude Code (phase 1)
 
-*Réalisé le 2026-10-12 avec Claude Code 2.1.295 sous Windows 11, `pwsh` 7.6.6. Banc d'essai jetable, sessions headless (`claude -p --output-format stream-json --include-hook-events`), hooks de journalisation et de garde en PowerShell. Coût total des sessions de test : environ 0,35 $.*
+*Réalisé le 2026-10-12 avec Claude Code 2.1.295 sous Windows 11, `pwsh` 7.6.6. Banc d'essai jetable, sessions headless (`claude -p --output-format stream-json --include-hook-events`), hooks de journalisation et de garde en PowerShell. Coût total des sessions de test : environ 0,35 $. Les chemins sont ceux de ce jour : `.harness/agents/` est devenu `.harness/conventions/`.*
 
 ## Résultats
 

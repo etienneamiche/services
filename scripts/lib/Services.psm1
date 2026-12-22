@@ -459,8 +459,9 @@ function Get-RepoAudit {
         foreach ($id in $packages.Keys | Sort-Object) {
             $folder = $packages[$id] -is [System.Collections.IDictionary] ? $packages[$id]['path'] : $null
             # Un chemin faux ne compterait aucun commit, et passerait pour « tout est publié ».
-            $null = if ($folder -is [string] -and $folder) { git -C $Path cat-file -e "${ref}:$folder" 2>$null }
-            if ($folder -isnot [string] -or -not $folder -or $LASTEXITCODE -ne 0) { & $row 'publication' 'FAIL' "$id : « path » absent de release.json, ou dossier introuvable sur $Branch"; continue }
+            if ($folder -isnot [string] -or -not $folder) { & $row 'publication' 'FAIL' "$id : « path » absent ou inexploitable dans release.json"; continue }
+            $null = git -C $Path cat-file -e "${ref}:$folder" 2>$null
+            if ($LASTEXITCODE -ne 0) { & $row 'publication' 'FAIL' "$id : « $folder » (release.json) introuvable sur $Branch"; continue }
             $tag = git -C $Path tag --merged $ref --list "$id-v*" --sort=-version:refname | Select-Object -First 1
             if (-not $tag) { & $row 'publication' 'INFO' "$id : jamais publié"; continue }
             $count = [int] (git -C $Path rev-list --count --no-merges "$tag..$ref" -- $folder)
