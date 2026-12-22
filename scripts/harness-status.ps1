@@ -27,4 +27,6 @@ $behind = @($rows | Where-Object Etat -like 'retard*')
 $shown = $Late ? $behind : $rows
 if ($shown) { $shown | Format-Table Depot, Brique, Installee, Derniere, Etat -AutoSize | Out-Host }
 if ($behind) { Write-Host "$($behind.Count) brique(s) en retard : harness-sync.ps1 propage le harness, update-project.ps1 met à jour les briques d'une app." -ForegroundColor Yellow }
+elseif (-not $rows) { Write-Host 'Aucun dépôt lu : rien de cloné (pull-all.ps1) ?' -ForegroundColor Yellow }
+elseif ($rows.Etat -contains 'inconnu') { Write-Host 'Aucun retard connu, mais des versions sont inconnues.' -ForegroundColor Yellow }
 else { Write-Host 'Aucun retard.' -ForegroundColor Green }

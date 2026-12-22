@@ -668,6 +668,26 @@ $manifest | ConvertTo-Json | Set-Content (Join-Path $root '.harness' 'manifest.j
             Should -Invoke Resolve-ManifestConflict -ModuleName Services -Times 0 -Exactly
         }
 
+        It 'passe la version visée à Copier, et rien sans elle' {
+            Mock copier -ModuleName Services { $global:LASTEXITCODE = 0 }
+            Invoke-CopierUpdate -Path $repo -Dir $repo -Answers 'a.yml' -Ref 'v0.8.0'
+            Should -Invoke copier -ModuleName Services -Times 1 -Exactly -ParameterFilter { "$args" -like '*--vcs-ref v0.8.0*' }
+            Invoke-CopierUpdate -Path $repo -Dir $repo -Answers 'a.yml'
+            Should -Invoke copier -ModuleName Services -Times 1 -Exactly -ParameterFilter { $args -notcontains '--vcs-ref' }
+        }
+
+        It 'donne à Copier un cache hors de son dossier par défaut, puis remet la variable : <Before>' -ForEach @(@{ Before = '' }, @{ Before = 'X:/cache' }) {
+            Mock copier -ModuleName Services { $global:ServicesTestsCache = $env:COPIER_CACHE_DIR; $global:LASTEXITCODE = 0 }
+            $saved = $env:COPIER_CACHE_DIR
+            try {
+                $env:COPIER_CACHE_DIR = $Before
+                Invoke-CopierUpdate -Path $repo -Dir $repo -Answers 'a.yml'
+                $global:ServicesTestsCache | Should -Be ($Before ? $Before : (Join-Path ([IO.Path]::GetTempPath()) 'services-copier-cache'))
+                [string] $env:COPIER_CACHE_DIR | Should -Be $Before
+            }
+            finally { $env:COPIER_CACHE_DIR = $saved; Remove-Variable ServicesTestsCache -Scope Global -ErrorAction SilentlyContinue }
+        }
+
         It 'résout le manifeste après le copier update du harness seulement, avec les --data' {
             Mock copier -ModuleName Services { $global:LASTEXITCODE = 0 }
             Mock Resolve-ManifestConflict -ModuleName Services { $false }
@@ -706,6 +726,7 @@ Describe 'Compare-BrickVersion' {
         @{ Installed = 'v0.7.1-3-gabc1234'; Latest = 'v0.7.2'; Expected = 'retard correctif' }
         @{ Installed = 'v0.8.0'; Latest = 'v0.7.2'; Expected = 'en avance' }
         @{ Installed = 'abc1234'; Latest = 'v0.7.2'; Expected = 'inconnu' }
+        @{ Installed = 'v0.7.2-rc.1'; Latest = 'v0.7.2'; Expected = 'inconnu' }
         @{ Installed = 'v0.7.2'; Latest = ''; Expected = 'inconnu' }
     ) { Compare-BrickVersion -Installed $Installed -Latest $Latest | Should -Be $Expected }
 }
@@ -730,6 +751,12 @@ Describe 'Get-BrickVersions' {
         $rows = @(Get-BrickVersions -Config $config)
         ($rows | ForEach-Object { "$($_.Depot)/$($_.Brique)=$($_.Etat)" }) -join ' ; ' | Should -Be 'app/harness=retard correctif ; app/react=à jour ; lib/harness=à jour'
         Should -Invoke Get-LatestTag -ModuleName Services -Times 2 -Exactly
+    }
+    It 'donne « inconnu » pour un fichier de réponses tronqué, sans arrêter le tableau' {
+        $file = Join-Path $root 'nu' '.copier-answers.harness.yml'
+        Set-Content $file 'kind: app'
+        try { (Get-BrickVersions -Config $config | Where-Object Depot -eq 'nu').Etat | Should -Be 'inconnu' }
+        finally { Remove-Item $file }
     }
     It 'compare à la version demandée, sans lire les tags' {
         $rows = @(Get-BrickVersions -Config $config -Brick 'harness' -Latest 'v0.8.0')
@@ -787,6 +814,21 @@ Describe 'Invoke-RepoSync' {
         $sync = New-SyncRepo
         git -C $sync.RepoPath push -q origin "main:refs/heads/$($sync.Branch)"
         (Invoke-RepoSync @sync -Update { throw 'jamais appelé' }).Etat | Should -Be 'déjà proposé'
+    }
+    It 'distingue une branche locale jamais poussée' {
+        $sync = New-SyncRepo
+        git -C $sync.RepoPath branch $sync.Branch
+        $row = Invoke-RepoSync @sync -Update { throw 'jamais appelé' }
+        $row.Etat | Should -Be 'arrêté'
+        $row.Detail | Should -BeLike '*jamais poussée*'
+        git -C $sync.RepoPath branch --list $sync.Branch | Should -Not -BeNullOrEmpty
+    }
+    It 'garde la PR quand la carte du Project est refusée, et le dit' {
+        Mock gh -ModuleName Services -ParameterFilter { "$args" -like 'issue edit*' } { $global:LASTEXITCODE = 1; 'scope manquant' }
+        $sync = New-SyncRepo
+        $row = Invoke-RepoSync @sync -Update { param($path) Set-Content (Join-Path $path 'b.txt') 'neuf'; 'Résumé.' }
+        $row.Etat | Should -Be 'PR ouverte'
+        $row.Detail | Should -BeLike 'https://github.com/o/repo/pull/13 (issue absente du Project*scope manquant)'
     }
     It 'ne laisse rien quand la mise à jour est refusée ou ne change rien : <Label>' -ForEach @(
         @{ Label = 'refus'; Update = { throw 'fichiers du harness modifiés à la main' }; Etat = 'arrêté' }
