@@ -335,7 +335,7 @@ Les images de base, les actions GitHub, les charts et la fusion automatique des 
 ### 8.3 Un bloc structurel modifié pendant le dev d'une app
 1. `structural-watch` signale la modification.
 2. `/upstream` calcule le diff et ouvre une PR sur le template ou le harness.
-3. Fusion et tag, puis `template-sync.ps1` propage la nouvelle version.
+3. Fusion et tag, puis `template-sync.ps1` propage la nouvelle version : une PR par app en retard, dans un *worktree* à part, avec les mêmes arrêts que `harness-sync.ps1` (§8.4).
 
 ### 8.4 Le harness
 Les deux mécanismes à la fois :
@@ -492,7 +492,7 @@ Objectif : mettre aux normes un site développé à côté, **sans tout refaire*
 | `build-catalog.ps1` | Régénère le catalogue de l'architecte (§5) |
 | `harness-status.ps1` | Tableau des versions (harness et templates) de chaque dépôt, comparées aux derniers tags (`-Late` : les retards seulement) |
 | `harness-sync.ps1` | Propage une version du harness (§8.4) : une branche, une issue et une PR par dépôt en retard, sans fusionner. `-WhatIf` montre les dépôts concernés |
-| `template-sync.ps1` | Propage les templates (§8.3) |
+| `template-sync.ps1` | Propage les templates (§8.3) : une branche, une issue et une PR par app dont une brique est en retard, contrôles de l'app lancés sur la PR, sans fusionner. Le harness passe par `harness-sync.ps1` |
 | `release-lib.ps1` | Tague un paquet de `libs` (`ui-v1.2.0`…), déclaré dans `libs/release.json`, à la version de son manifeste et sur `origin/main` seulement. La CI le publie sur son registre : npm, nuget.org, ou GHCR pour une image (`migrator`) |
 | `audit.ps1` | Versions en retard, état de la CI, version déployée comparée au dernier tag, conventions. Les CVE ne sont pas vérifiées |
 

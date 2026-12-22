@@ -311,6 +311,15 @@ Describe 'Mise à jour d''un projet' {
             @($state.Ports.Values) | Should -Be @(5230, 5231, 5232)
         }
 
+        It 'lit les briques d''une autre copie du projet avec -Path (le worktree d''une propagation)' {
+            $copy = Join-Path $TestDrive 'copie-atelier'
+            Copy-Item (Join-Path $root 'atelier') $copy -Recurse
+            $file = Get-ChildItem $copy -Recurse -Force -Filter '.copier-answers.react.yml' | Select-Object -First 1
+            (Get-Content $file.FullName -Raw) -replace '(?m)^_commit: .*$', '_commit: v9.9.9' | Set-Content $file.FullName
+            $state = Resolve-ProjectState -Name 'atelier' -Config $config -Root $root -Path $copy
+            $state.Path | Should -Be $copy
+            $state.Bricks.react._commit | Should -Be 'v9.9.9'
+        }
         It 'lit un projet -Local sur le disque : briques, base, thème et ports déclarés' {
             $state = Resolve-ProjectState -Name 'essai' -Config $config -Root $root
             $state.Source | Should -Be 'disque'
@@ -782,6 +791,17 @@ Describe 'Invoke-RepoSync' {
         git -C $sync.RepoPath branch --show-current | Should -Be 'main'
         Test-Path $sync.Worktree | Should -BeFalse
         git -C $sync.RepoPath branch --list $sync.Branch | Should -BeNullOrEmpty
+    }
+    It 'lance les contrôles du dépôt sur la PR, et garde la PR quand GitHub les refuse' {
+        $sync = New-SyncRepo
+        $update = { param($path) $dir = Join-Path $path '.github' 'workflows'; New-Item -ItemType Directory -Force $dir | Out-Null; Set-Content (Join-Path $dir 'checks.yml') 'x'; 'Résumé.' }
+        (Invoke-RepoSync @sync -Update $update).Detail | Should -Be 'https://github.com/o/repo/pull/13'
+        Should -Invoke gh -ModuleName Services -Times 1 -Exactly -ParameterFilter { "$args" -eq "workflow run checks.yml --repo o/repo --ref $($sync.Branch)" }
+        Mock gh -ModuleName Services -ParameterFilter { $args[0] -eq 'workflow' } { $global:LASTEXITCODE = 1; 'HTTP 403' }
+        $sync = New-SyncRepo
+        $row = Invoke-RepoSync @sync -Update $update
+        $row.Etat | Should -Be 'PR ouverte'
+        $row.Detail | Should -BeLike 'https://github.com/o/repo/pull/13 (contrôles non lancés*HTTP 403)'
     }
     It 'passe un dépôt dont la branche existe déjà sur GitHub' {
         $sync = New-SyncRepo

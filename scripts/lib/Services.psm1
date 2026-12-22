@@ -207,11 +207,13 @@ function Resolve-ProjectState {
     param(
         [Parameter(Mandatory)] [string] $Name,
         [Parameter(Mandatory)] $Config,
-        [string] $Root = (Get-ServicesRoot)
+        [string] $Root = (Get-ServicesRoot),
+        # Une autre copie du projet que son dossier : le worktree d'une propagation.
+        [string] $Path
     )
     if ($Name -cnotmatch '^[a-z][a-z0-9-]*$') { throw "« $Name » n'est pas un nom de projet." }
     $repo = @($Config.repos | Where-Object { $_.name -eq $Name }) | Select-Object -First 1
-    $path = if ($repo) { Get-RepoPath $repo $Root } else { Join-Path $Root $Name }
+    $path = if ($Path) { $Path } elseif ($repo) { Get-RepoPath $repo $Root } else { Join-Path $Root $Name }
     if ($repo -and ($repo.kind -ne 'app' -or $repo.status -ne 'active')) {
         throw "« $Name » est « $($repo.kind) », « $($repo.status) » dans repos.yaml : seules les apps actives se mettent à jour ainsi."
     }
@@ -354,7 +356,7 @@ function Get-BrickVersions {
     }
 }
 
-# --- Propagation dans un worktree (harness-sync.ps1) --------------------------------------
+# --- Propagation dans un worktree (harness-sync.ps1, template-sync.ps1) --------------------------------------
 
 function Invoke-RepoSync {
     # Prépare une mise à jour dans un worktree à part et l'ouvre en PR : le dossier de travail du dépôt n'est pas touché.
@@ -411,7 +413,13 @@ function Invoke-RepoSync {
         $body = "Closes #$number`n`n$summary`n`n- $($changes.Changed.Count) fichier(s) changé(s), aucun conflit restant.`n- Doctor du dépôt, hors réseau : aucun échec.`n`n$footer"
         $pr = & $run "PR (issue $issue et branche $Branch déjà créées)" { gh pr create --repo $Slug --base $base --head $Branch --title $Title --body $body }
         $keep = $false
-        & $row 'PR ouverte' $pr
+        # Les contrôles du dépôt ne partent pas seuls sur une PR : les lancer. Un refus se voit, sans annuler la PR ouverte.
+        $note = ''
+        if (Test-Path -LiteralPath (Join-Path $Worktree '.github' 'workflows' 'checks.yml')) {
+            try { $null = & $run 'contrôles non lancés (checks.yml)' { gh workflow run checks.yml --repo $Slug --ref $Branch } }
+            catch { $note = " ($($_.Exception.Message))" }
+        }
+        & $row 'PR ouverte' "$pr$note"
     }
     catch { & $row 'arrêté' "$($_.Exception.Message)$(if ($created -and $keep) { " (worktree gardé : $Worktree)" })" }
     finally {
