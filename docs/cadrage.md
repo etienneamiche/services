@@ -491,7 +491,7 @@ Objectif : mettre aux normes un site développé à côté, **sans tout refaire*
 | `harness-doctor.ps1` | Diagnostic complet du poste, de la racine (ports locaux compris) et de chaque dépôt, avec autotests des hooks (§18) |
 | `build-catalog.ps1` | Régénère le catalogue de l'architecte (§5) |
 | `harness-status.ps1` | Tableau des versions (harness et templates) de chaque dépôt, comparées aux derniers tags (`-Late` : les retards seulement) |
-| `harness-sync.ps1` | Propage une version du harness (§8.4) : une branche, une issue et une PR par dépôt en retard, sans fusionner. `-WhatIf` montre les dépôts concernés |
+| `harness-sync.ps1` | Propage une version du harness (§8.4) : une branche, une issue et une PR par dépôt en retard, sans fusionner. `-Name` force un dépôt dont la copie locale paraît à jour. `-WhatIf` montre les dépôts concernés |
 | `template-sync.ps1` | Propage les templates (§8.3) : une branche, une issue et une PR par app dont une brique est en retard, contrôles de l'app lancés sur la PR, sans fusionner. Le harness passe par `harness-sync.ps1` |
 | `release-lib.ps1` | Tague un paquet de `libs` (`ui-v1.2.0`…), déclaré dans `libs/release.json`, à la version de son manifeste et sur `origin/main` seulement. La CI le publie sur son registre : npm, nuget.org, ou GHCR pour une image (`migrator`) |
 | `audit.ps1` | Versions en retard, état de la CI, version déployée comparée au dernier tag, conventions. Les CVE ne sont pas vérifiées |

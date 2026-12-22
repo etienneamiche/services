@@ -50,6 +50,8 @@ if ($missing) { Write-Host "Outils absents : $($missing -join ', '). Lancer scri
 $versions = @(Get-BrickVersions -Config $config -Brick 'harness' -Latest $Version)
 $unknown = @($Name | Where-Object { $_ -and $_ -notin $versions.Depot })
 if ($unknown) { Write-Host "Dépôts inconnus, inactifs ou sans harness : $($unknown -join ', ')." -ForegroundColor Red; exit 1 }
+$blind = @($versions | Where-Object { (-not $Name -or $_.Depot -in $Name) -and $_.Etat -eq 'inconnu' })
+if ($blind) { Write-Host "Version du harness inconnue, installée ou publiée : $($blind.Depot -join ', '). Vérifier .copier-answers.harness.yml." -ForegroundColor Red; exit 1 }
 $targets = @($versions | Where-Object { (-not $Name -or $_.Depot -in $Name) -and ($Name -or $_.Etat -like 'retard*') })
 if (-not $targets) { Write-Host 'Aucun dépôt en retard sur cette version du harness.' -ForegroundColor Green; exit 0 }
 
