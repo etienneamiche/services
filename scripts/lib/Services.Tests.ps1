@@ -311,6 +311,15 @@ Describe 'Mise à jour d''un projet' {
             @($state.Ports.Values) | Should -Be @(5230, 5231, 5232)
         }
 
+        It 'lit les briques d''une autre copie du projet avec -Path (le worktree d''une propagation)' {
+            $copy = Join-Path $TestDrive 'copie-atelier'
+            Copy-Item (Join-Path $root 'atelier') $copy -Recurse
+            $file = Get-ChildItem $copy -Recurse -Force -Filter '.copier-answers.react.yml' | Select-Object -First 1
+            (Get-Content $file.FullName -Raw) -replace '(?m)^_commit: .*$', '_commit: v9.9.9' | Set-Content $file.FullName
+            $state = Resolve-ProjectState -Name 'atelier' -Config $config -Root $root -Path $copy
+            $state.Path | Should -Be $copy
+            $state.Bricks.react._commit | Should -Be 'v9.9.9'
+        }
         It 'lit un projet -Local sur le disque : briques, base, thème et ports déclarés' {
             $state = Resolve-ProjectState -Name 'essai' -Config $config -Root $root
             $state.Source | Should -Be 'disque'
@@ -765,6 +774,79 @@ Describe 'Get-BrickVersions' {
     }
 }
 
+Describe 'Select-SyncTarget' {
+    BeforeAll {
+        $versions = @(
+            [pscustomobject]@{ Depot = 'a'; Etat = 'retard mineur' }, [pscustomobject]@{ Depot = 'b'; Etat = 'à jour' }
+            [pscustomobject]@{ Depot = 'c'; Etat = 'inconnu' }, [pscustomobject]@{ Depot = 'd'; Etat = 'en avance' }
+        )
+    }
+    It 'prend les retards, et met à part une version inconnue sans arrêter les autres' {
+        $sync = Select-SyncTarget -Versions $versions
+        $sync.Targets.Depot | Should -Be 'a'
+        $sync.Blind.Depot | Should -Be 'c'
+    }
+    It 'force les dépôts nommés, sauf une version inconnue' {
+        $sync = Select-SyncTarget -Versions $versions -Name b, c
+        $sync.Targets.Depot | Should -Be 'b'
+        $sync.Blind.Depot | Should -Be 'c'
+        (Select-SyncTarget -Versions $versions -Name b).Blind | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Propagation des templates' {
+    BeforeAll {
+        $wt = $TestDrive
+        # Toujours une fonction : pnpm est un script .ps1 sur certains postes, que Mock ne remplace pas.
+        function global:pnpm { }
+        $react = [pscustomobject]@{ Brique = 'react'; Installee = 'v0.6.1'; Derniere = 'v0.7.0' }
+        $dotnet = [pscustomobject]@{ Brique = 'dotnet'; Installee = 'v0.6.1'; Derniere = 'v0.6.2' }
+        Mock Resolve-ProjectState -ModuleName Services { @{ Bricks = @{ react = @{ _src_path = 'gh:o/template-react' }; dotnet = @{ _src_path = 'gh:o/template-dotnet' } } } }
+        Mock Get-UpdatePlan -ModuleName Services {
+            foreach ($b in 'harness', 'react', 'dotnet') { [pscustomobject]@{ Brick = $b; Dir = "dir-$b"; Answers = "$b.yml"; Data = @("x=$b"); From = 'v0.6.1'; Unrecorded = @() } }
+        }
+        Mock Invoke-CopierUpdate -ModuleName Services { }
+        Mock Get-ProjectChanges -ModuleName Services { [pscustomobject]@{ Changed = @(); Conflicts = @() } }
+        Mock pnpm -ModuleName Services { $global:LASTEXITCODE = 0 }
+    }
+    AfterAll {
+        Remove-Item -Path Function:\pnpm
+    }
+    It 'nomme la branche, l''issue et le commit d''après les briques' {
+        $sync = Get-TemplateSync -Bricks $react, $dotnet
+        $sync.Branch | Should -Be 'chore/templates-react-v0.7.0-dotnet-v0.6.2'
+        $sync.Title | Should -Be 'Templates : react v0.7.0, dotnet v0.6.2'
+        $sync.Subject | Should -Be 'chore(templates): update react to v0.7.0 and dotnet to v0.6.2'
+    }
+    It 'ne met à jour que la brique demandée, à la version visée, sans installer les paquets pour le back seul' {
+        $summary = Invoke-TemplateUpdate -Path $wt -Name app -Config @{} -Bricks $dotnet
+        $summary | Should -BeLike '*- dotnet : v0.6.1 → v0.6.2 (*https://github.com/o/template-dotnet/releases/tag/v0.6.2*'
+        $summary | Should -Not -BeLike '*react*'
+        Should -Invoke Invoke-CopierUpdate -ModuleName Services -Times 1 -Exactly
+        Should -Invoke Invoke-CopierUpdate -ModuleName Services -Times 1 -Exactly -ParameterFilter { $Answers -eq 'dotnet.yml' -and $Ref -eq 'v0.6.2' -and "$Data" -eq 'x=dotnet' }
+        Should -Invoke pnpm -ModuleName Services -Times 0 -Exactly
+        Should -Invoke Resolve-ProjectState -ModuleName Services -Times 1 -Exactly -ParameterFilter { $Path -eq $wt }
+    }
+    It 'installe les paquets quand le front change, et le dit s''il échoue' {
+        $null = Invoke-TemplateUpdate -Path $wt -Name app -Config @{} -Bricks $react
+        Should -Invoke pnpm -ModuleName Services -Times 1 -Exactly
+        Mock pnpm -ModuleName Services { $global:LASTEXITCODE = 1; 'réseau coupé' }
+        { Invoke-TemplateUpdate -Path $wt -Name app -Config @{} -Bricks $react } | Should -Throw '*pnpm install : réseau coupé*'
+    }
+    It 's''arrête au premier conflit, sans toucher à la brique suivante' {
+        Mock Get-ProjectChanges -ModuleName Services { [pscustomobject]@{ Changed = @('a'); Conflicts = @('a') } }
+        $null = Invoke-TemplateUpdate -Path $wt -Name app -Config @{} -Bricks $react, $dotnet
+        Should -Invoke Invoke-CopierUpdate -ModuleName Services -Times 1 -Exactly
+        Should -Invoke pnpm -ModuleName Services -Times 0 -Exactly
+    }
+    It 'refuse avant d''écrire : brique absente de la branche, ou réponse de liaison non enregistrée' {
+        { Invoke-TemplateUpdate -Path $wt -Name app -Config @{} -Bricks ([pscustomobject]@{ Brique = 'python'; Derniere = 'v1.0.0' }) } | Should -Throw '*brique absente*python*'
+        Mock Get-UpdateRefusal -ModuleName Services { 'Réponses de liaison non enregistrées' }
+        { Invoke-TemplateUpdate -Path $wt -Name app -Config @{} -Bricks $react } | Should -Throw '*non enregistrées*'
+        Should -Invoke Invoke-CopierUpdate -ModuleName Services -Times 0 -Exactly
+    }
+}
+
 Describe 'Invoke-RepoSync' {
     BeforeAll {
         # Un dépôt avec son origine locale, un doctor factice (en échec si `casse` existe), et un gh simulé.
@@ -809,6 +891,19 @@ Describe 'Invoke-RepoSync' {
         git -C $sync.RepoPath branch --show-current | Should -Be 'main'
         Test-Path $sync.Worktree | Should -BeFalse
         git -C $sync.RepoPath branch --list $sync.Branch | Should -BeNullOrEmpty
+        # Sans checks.yml, aucun contrôle à lancer.
+        Should -Invoke gh -ModuleName Services -Times 0 -Exactly -ParameterFilter { $args[0] -eq 'workflow' }
+    }
+    It 'lance les contrôles du dépôt sur la PR, et garde la PR quand GitHub les refuse' {
+        $sync = New-SyncRepo
+        $update = { param($path) $dir = Join-Path $path '.github' 'workflows'; New-Item -ItemType Directory -Force $dir | Out-Null; Set-Content (Join-Path $dir 'checks.yml') 'x'; 'Résumé.' }
+        (Invoke-RepoSync @sync -Update $update).Detail | Should -Be 'https://github.com/o/repo/pull/13'
+        Should -Invoke gh -ModuleName Services -Times 1 -Exactly -ParameterFilter { "$args" -eq "workflow run checks.yml --repo o/repo --ref $($sync.Branch)" }
+        Mock gh -ModuleName Services -ParameterFilter { $args[0] -eq 'workflow' } { $global:LASTEXITCODE = 1; 'HTTP 403' }
+        $sync = New-SyncRepo
+        $row = Invoke-RepoSync @sync -Update $update
+        $row.Etat | Should -Be 'PR ouverte'
+        $row.Detail | Should -BeLike 'https://github.com/o/repo/pull/13 (contrôles non lancés*HTTP 403)'
     }
     It 'passe un dépôt dont la branche existe déjà sur GitHub' {
         $sync = New-SyncRepo
@@ -841,6 +936,7 @@ Describe 'Invoke-RepoSync' {
         Get-RemoteBranches $sync | Should -Be 'main'
     }
     It 'garde le worktree et n''ouvre rien : <Label>' -ForEach @(
+        @{ Label = 'erreur après une écriture'; Detail = '*pnpm install*worktree gardé*'; Update = { param($path) Set-Content (Join-Path $path 'b.txt') 'neuf'; throw 'pnpm install : réseau coupé' } }
         @{ Label = 'doctor en échec'; Detail = '*doctor en échec*hooks  FAIL  cassé*'; Update = { param($path) Set-Content (Join-Path $path 'casse') 'x'; 'Résumé.' } }
         @{ Label = 'refus du pre-commit'; Detail = '*commit*refusé par le hook*worktree gardé*'; Update = {
                 param($path)
@@ -855,6 +951,11 @@ Describe 'Invoke-RepoSync' {
                 $ids = 'base', 'nous', 'eux' | ForEach-Object { $_ | git -C $path hash-object -w --stdin }
                 "0 $('0' * 40)`ta.txt`n100644 $($ids[0]) 1`ta.txt`n100644 $($ids[1]) 2`ta.txt`n100644 $($ids[2]) 3`ta.txt" | git -C $path update-index --index-info
                 'Résumé.'
+            } }
+        @{ Label = 'conflit, sans résumé (templates)'; Detail = '*conflits à résoudre*a.txt*'; Update = {
+                param($path)
+                $ids = 'base', 'nous', 'eux' | ForEach-Object { $_ | git -C $path hash-object -w --stdin }
+                "0 $('0' * 40)`ta.txt`n100644 $($ids[0]) 1`ta.txt`n100644 $($ids[1]) 2`ta.txt`n100644 $($ids[2]) 3`ta.txt" | git -C $path update-index --index-info
             } }
     ) {
         $sync = New-SyncRepo
