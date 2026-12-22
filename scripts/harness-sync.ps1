@@ -54,7 +54,7 @@ $sync = Select-SyncTarget -Versions $versions -Name $Name
 if (-not $sync.Targets -and -not $sync.Blind) { Write-Host 'Aucun dépôt en retard sur cette version du harness.' -ForegroundColor Green; exit 0 }
 
 $results = @(
-    foreach ($row in $sync.Blind) { [pscustomobject]@{ Depot = $row.Depot; Etat = 'arrêté'; Detail = 'version du harness inconnue, installée ou publiée : vérifier .copier-answers.harness.yml' } }
+    foreach ($row in $sync.Blind) { [pscustomobject]@{ Depot = $row.Depot; Etat = 'mis de côté'; Detail = 'version du harness inconnue, installée ou publiée : vérifier .copier-answers.harness.yml' } }
     foreach ($target in $sync.Targets) {
         $repo = $config.repos | Where-Object name -eq $target.Depot
         $to = $target.Derniere
@@ -74,4 +74,5 @@ $results = @(
     }
 )
 if ($results) { $results | Format-Table Depot, Etat, Detail -AutoSize -Wrap | Out-Host }
-exit ([int] [bool] ($results | Where-Object Etat -eq 'arrêté'))
+# Un aperçu n'a rien tenté : une version inconnue ne le met pas en échec.
+exit ([int] [bool] ($results | Where-Object { $_.Etat -eq 'arrêté' -or ($_.Etat -eq 'mis de côté' -and -not $WhatIfPreference) }))

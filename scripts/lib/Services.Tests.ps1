@@ -952,6 +952,11 @@ Describe 'Invoke-RepoSync' {
                 "0 $('0' * 40)`ta.txt`n100644 $($ids[0]) 1`ta.txt`n100644 $($ids[1]) 2`ta.txt`n100644 $($ids[2]) 3`ta.txt" | git -C $path update-index --index-info
                 'Résumé.'
             } }
+        @{ Label = 'conflit, sans résumé (templates)'; Detail = '*conflits à résoudre*a.txt*'; Update = {
+                param($path)
+                $ids = 'base', 'nous', 'eux' | ForEach-Object { $_ | git -C $path hash-object -w --stdin }
+                "0 $('0' * 40)`ta.txt`n100644 $($ids[0]) 1`ta.txt`n100644 $($ids[1]) 2`ta.txt`n100644 $($ids[2]) 3`ta.txt" | git -C $path update-index --index-info
+            } }
     ) {
         $sync = New-SyncRepo
         $row = Invoke-RepoSync @sync -Update $Update

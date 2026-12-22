@@ -397,7 +397,8 @@ function Invoke-RepoSync {
         $null = & $run 'worktree prune' { git -C $RepoPath worktree prune }
         $null = & $run 'worktree' { git -C $RepoPath worktree add --quiet --no-track -b $Branch $Worktree "origin/$base" }
         $created = $true
-        $summary = @(& $Update $Worktree)[-1]
+        # -Update ne rend rien quand il s'arrête sur un conflit, que l'on signale plus bas.
+        $summary = & $Update $Worktree | Select-Object -Last 1
         $keep = $true
         $changes = Get-ProjectChanges -Path $Worktree
         if ($changes.Conflicts) { return & $row 'arrêté' "conflits à résoudre dans $Worktree : $($changes.Conflicts -join ', ')" }
