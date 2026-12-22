@@ -339,7 +339,7 @@ Les images de base, les actions GitHub, les charts et la fusion automatique des 
 
 ### 8.4 Le harness
 Les deux mécanismes à la fois :
-- **en push** : `harness-sync.ps1` lance `copier update` et ouvre une PR `chore/harness-vX.Y.Z` par dépôt, liée à son issue. Il travaille dans un *worktree* (`services/.worktrees/<dépôt>`), sans toucher au dossier de travail. Un conflit réel, un fichier du harness modifié à la main ou un doctor en échec arrête ce dépôt seulement, sans PR. Rien n'est fusionné ;
+- **en push** : `harness-sync.ps1` lance `copier update` et ouvre une PR `chore/harness-vX.Y.Z` par dépôt, liée à son issue. Il travaille dans un *worktree* (`services/.worktrees/<dépôt>`), sans toucher au dossier de travail. Un conflit réel, un fichier du harness modifié à la main et commité, ou un doctor en échec arrête ce dépôt seulement, sans PR. Rien n'est fusionné ;
 - **en pull** : un job CI `harness-check` signale le retard, sans faire échouer le build.
 
 ---

@@ -7,7 +7,7 @@
     Pour chaque dépôt actif de repos.yaml dont le harness est en retard sur la version visée :
       1. un worktree Git dans .worktrees/<dépôt>, sur une branche chore/harness-vX.Y.Z partie de la branche par défaut
          de GitHub : le dossier de travail du dépôt n'est jamais touché, même s'il a des changements en cours ;
-      2. contrôle des fichiers du harness : un fichier modifié à la main ou absent arrête ce dépôt ;
+      2. contrôle des fichiers du harness : un fichier modifié à la main (et commité) ou absent arrête ce dépôt ;
       3. copier update vers la version visée ; le conflit sans objet du manifeste est résolu (Resolve-ManifestConflict) ;
       4. le doctor du dépôt, hors réseau ;
       5. commit (le pre-commit du dépôt tourne), push, issue et PR, puis suppression du worktree.
@@ -18,7 +18,8 @@
     finir à la main ; les autres dépôts continuent. Un dépôt dont la branche existe déjà est passé.
 
 .PARAMETER Name
-    Dépôts à traiter. Par défaut, tous ceux qui sont en retard.
+    Dépôts à traiter, même si leur copie locale paraît à jour : seule compte alors la branche par défaut de GitHub. Par
+    défaut, tous ceux dont la copie locale est en retard.
 
 .PARAMETER Version
     Version visée (vX.Y.Z). Par défaut, le dernier tag du harness.
@@ -49,7 +50,7 @@ if ($missing) { Write-Host "Outils absents : $($missing -join ', '). Lancer scri
 $versions = @(Get-BrickVersions -Config $config -Brick 'harness' -Latest $Version)
 $unknown = @($Name | Where-Object { $_ -and $_ -notin $versions.Depot })
 if ($unknown) { Write-Host "Dépôts inconnus, inactifs ou sans harness : $($unknown -join ', ')." -ForegroundColor Red; exit 1 }
-$targets = @($versions | Where-Object { (-not $Name -or $_.Depot -in $Name) -and $_.Etat -like 'retard*' })
+$targets = @($versions | Where-Object { (-not $Name -or $_.Depot -in $Name) -and ($Name -or $_.Etat -like 'retard*') })
 if (-not $targets) { Write-Host 'Aucun dépôt en retard sur cette version du harness.' -ForegroundColor Green; exit 0 }
 
 $results = foreach ($target in $targets) {
@@ -62,6 +63,7 @@ $results = foreach ($target in $targets) {
         -Title "Harness $to" -Subject "chore(harness): update to $to" -Update {
         param($path)
         $from = (Get-ProjectBricks -Path $path).harness._commit
+        if (-not (Test-Path (Join-Path $path '.harness' 'manifest.json'))) { throw 'manifeste du harness absent : impossible de savoir si ses fichiers sont intacts (post-install.ps1 le crée)' }
         $drift = Get-HarnessDrift -Path $path
         if ($drift) { throw "fichiers du harness modifiés à la main ou absents : $($drift -join ', ')" }
         Invoke-CopierUpdate -Path $path -Dir $path -Answers '.copier-answers.harness.yml' -Ref $to -Harness

@@ -137,6 +137,7 @@ Ansible ne tourne pas nativement sous Windows : il tourne dans **WSL Ubuntu**.
 ```powershell
 ./scripts/harness-doctor.ps1          # poste, racine, et chaque dépôt équipé du harness
 ./scripts/harness-doctor.ps1 -Fix     # répare ce qui peut l'être sans risque (plugins, index codegraph…)
+./scripts/harness-status.ps1          # versions du harness et des templates dans chaque dépôt
 ```
 
 Le poste est prêt quand le bilan ne contient plus aucun `FAIL`. `-Deep` lance aussi les autotests des hooks de chaque dépôt, `-Offline` évite tout accès réseau.

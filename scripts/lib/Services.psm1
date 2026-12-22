@@ -328,7 +328,7 @@ function Get-LatestTag {
 function Compare-BrickVersion {
     # Situe une version installée par rapport à une version publiée vX.Y.Z. vX.Y.Z-N-g<sha> est N commits après vX.Y.Z.
     param([string] $Installed, [string] $Latest)
-    if ($Installed -notmatch '^v(\d+\.\d+\.\d+)(-.+)?$') { return 'inconnu' }
+    if ($Installed -notmatch '^v(\d+\.\d+\.\d+)(-\d+-g[0-9a-f]+)?$') { return 'inconnu' }
     $from, $suffix = [version] $Matches[1], $Matches[2]
     if ($Latest -notmatch '^v(\d+\.\d+\.\d+)$') { return 'inconnu' }
     $to = [version] $Matches[1]
@@ -345,12 +345,14 @@ function Get-BrickVersions {
     foreach ($repo in $Config.repos | Where-Object { $_.status -eq 'active' }) {
         $bricks = Get-ProjectBricks -Path $repo.fullPath
         foreach ($name in $bricks.Keys | Where-Object { -not $Brick -or $_ -eq $Brick }) {
-            $source = $bricks[$name]._src_path
-            if (-not $Latest -and -not $tags.ContainsKey($source)) { $tags[$source] = Get-LatestTag -Source $source }
+            # Un fichier de réponses tronqué donne une ligne « inconnu », sans arrêter le tableau.
+            $source = $bricks[$name].Contains('_src_path') ? [string] $bricks[$name]._src_path : ''
+            $installed = $bricks[$name].Contains('_commit') ? [string] $bricks[$name]._commit : ''
+            if (-not $Latest -and $source -and -not $tags.ContainsKey($source)) { $tags[$source] = Get-LatestTag -Source $source }
             $last = $Latest ? $Latest : $tags[$source]
             [pscustomobject]@{
-                Depot = $repo.name; Brique = $name; Installee = $bricks[$name]._commit; Derniere = $last
-                Etat = Compare-BrickVersion -Installed $bricks[$name]._commit -Latest $last
+                Depot = $repo.name; Brique = $name; Installee = $installed; Derniere = $last
+                Etat = Compare-BrickVersion -Installed $installed -Latest $last
             }
         }
     }
@@ -389,7 +391,10 @@ function Invoke-RepoSync {
         if (Test-Path -LiteralPath $Worktree) { return & $row 'arrêté' "un worktree précédent est resté : $Worktree (le finir, ou git -C $RepoPath worktree remove --force $Worktree)" }
         $base = & $run 'branche par défaut' { gh repo view $Slug --json defaultBranchRef --jq .defaultBranchRef.name }
         $null = & $run 'git fetch' { git -C $RepoPath fetch --quiet --prune origin }
-        if (& $run 'branches' { git -C $RepoPath branch --all --list $Branch "origin/$Branch" }) { return & $row 'déjà proposé' "la branche $Branch existe" }
+        if (& $run 'branches' { git -C $RepoPath branch --remotes --list "origin/$Branch" }) { return & $row 'déjà proposé' "la branche $Branch existe sur GitHub" }
+        if (& $run 'branches' { git -C $RepoPath branch --list $Branch }) { return & $row 'arrêté' "la branche locale $Branch, jamais poussée, existe déjà : la finir, ou git -C $RepoPath branch -D $Branch" }
+        # Un worktree supprimé à la main reste inscrit, et empêcherait d'en créer un autre au même endroit.
+        $null = & $run 'worktree prune' { git -C $RepoPath worktree prune }
         $null = & $run 'worktree' { git -C $RepoPath worktree add --quiet --no-track -b $Branch $Worktree "origin/$base" }
         $created = $true
         $summary = @(& $Update $Worktree)[-1]
@@ -408,16 +413,19 @@ function Invoke-RepoSync {
         $null = & $run 'commit' { git -C $Worktree commit --quiet -m $Subject }
         $issue = & $run 'issue' { gh issue create --repo $Slug --title $Title --label harness-update --body "$summary`n`n- [ ] La PR est relue et fusionnée.`n`n$footer" }
         $number = ($issue -split '/')[-1]
-        $null = & $run 'commit' { git -C $Worktree commit --quiet --amend -m "$Subject (#$number)" }
+        $null = & $run "numéro d'issue dans le commit (issue $issue déjà créée)" { git -C $Worktree commit --quiet --amend -m "$Subject (#$number)" }
         $null = & $run "push (issue $issue déjà créée)" { git -C $Worktree push --quiet --set-upstream origin $Branch }
         $body = "Closes #$number`n`n$summary`n`n- $($changes.Changed.Count) fichier(s) changé(s), aucun conflit restant.`n- Doctor du dépôt, hors réseau : aucun échec.`n`n$footer"
         $pr = & $run "PR (issue $issue et branche $Branch déjà créées)" { gh pr create --repo $Slug --base $base --head $Branch --title $Title --body $body }
         $keep = $false
-        # Les contrôles du dépôt ne partent pas seuls sur une PR : les lancer. Un refus se voit, sans annuler la PR ouverte.
+        # La carte de l'issue sur le Project, et les contrôles du dépôt, qui ne partent pas seuls sur une PR. Un refus se
+        # voit, sans annuler la PR ouverte.
         $note = ''
+        try { $null = & $run 'issue absente du Project' { gh issue edit $issue --add-project services } }
+        catch { $note += " ($($_.Exception.Message))" }
         if (Test-Path -LiteralPath (Join-Path $Worktree '.github' 'workflows' 'checks.yml')) {
             try { $null = & $run 'contrôles non lancés (checks.yml)' { gh workflow run checks.yml --repo $Slug --ref $Branch } }
-            catch { $note = " ($($_.Exception.Message))" }
+            catch { $note += " ($($_.Exception.Message))" }
         }
         & $row 'PR ouverte' "$pr$note"
     }
@@ -425,7 +433,8 @@ function Invoke-RepoSync {
     finally {
         $env:HARNESS_SKIP_PLUGINS = $skip
         if ($created -and -not $keep) {
-            git -C $RepoPath worktree remove --force $Worktree 2>&1 | Out-Null
+            $left = (git -C $RepoPath worktree remove --force $Worktree 2>&1 | Out-String).Trim()
+            if (Test-Path -LiteralPath $Worktree) { Write-Warning "worktree non supprimé, à effacer à la main : $Worktree ($left)" }
             # La branche locale : poussée, elle vit sur GitHub ; sinon elle est vide.
             git -C $RepoPath branch --quiet -D $Branch 2>&1 | Out-Null
         }
@@ -611,8 +620,9 @@ function Invoke-CopierUpdate {
     )
     Assert-NoConflict -Path $Path
     $dataArgs = @($Data | ForEach-Object { '--data'; $_ }) + @(if ($Ref) { '--vcs-ref'; $Ref })
-    # Le cache Git de Copier, dans AppData par défaut, se casse quand le script tourne depuis une app Windows empaquetée
-    # (Claude Desktop) : AppData y est virtualisé, et le miroir renommé disparaît.
+    # Le cache Git de Copier se casse par défaut quand le script tourne depuis une app Windows empaquetée (Claude
+    # Desktop) : son dossier connu (%LOCALAPPDATA%\copier) y est redirigé, et le miroir renommé disparaît. Le dossier
+    # temporaire n'est pas redirigé.
     $cache = $env:COPIER_CACHE_DIR
     if (-not $cache) { $env:COPIER_CACHE_DIR = Join-Path ([IO.Path]::GetTempPath()) 'services-copier-cache' }
     Push-Location $Dir

@@ -17,7 +17,7 @@
     continuent. Un worktree gardé se finit à la main.
 
 .PARAMETER Name
-    Apps à traiter. Par défaut, toutes celles qui sont en retard.
+    Apps à traiter, même si leur copie locale paraît à jour. Par défaut, toutes celles dont la copie locale est en retard.
 
 .EXAMPLE
     ./scripts/template-sync.ps1 -WhatIf
@@ -41,7 +41,7 @@ if ($missing) { Write-Host "Outils absents : $($missing -join ', '). Lancer scri
 $versions = @(Get-BrickVersions -Config $config | Where-Object Brique -ne 'harness')
 $unknown = @($Name | Where-Object { $_ -and $_ -notin $versions.Depot })
 if ($unknown) { Write-Host "Apps inconnues, inactives ou sans brique de template : $($unknown -join ', ')." -ForegroundColor Red; exit 1 }
-$late = @($versions | Where-Object { (-not $Name -or $_.Depot -in $Name) -and $_.Etat -like 'retard*' } | Group-Object Depot)
+$late = @($versions | Where-Object { (-not $Name -or $_.Depot -in $Name) -and ($Name -or $_.Etat -like 'retard*') } | Group-Object Depot)
 if (-not $late) { Write-Host 'Aucune app en retard sur ses templates.' -ForegroundColor Green; exit 0 }
 
 $results = foreach ($group in $late) {
