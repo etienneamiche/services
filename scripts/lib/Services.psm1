@@ -323,6 +323,107 @@ function Get-LatestTag {
     ($tags | Sort-Object Version -Descending | Select-Object -First 1).Tag
 }
 
+function Compare-BrickVersion {
+    # Situe une version installée par rapport à une version publiée vX.Y.Z. vX.Y.Z-N-g<sha> est N commits après vX.Y.Z.
+    param([string] $Installed, [string] $Latest)
+    if ($Installed -notmatch '^v(\d+\.\d+\.\d+)(-.+)?$') { return 'inconnu' }
+    $from, $suffix = [version] $Matches[1], $Matches[2]
+    if ($Latest -notmatch '^v(\d+\.\d+\.\d+)$') { return 'inconnu' }
+    $to = [version] $Matches[1]
+    if ($from.Major -lt $to.Major) { return 'retard majeur' }
+    if ($from -lt $to) { return ($from.Major -eq $to.Major -and $from.Minor -eq $to.Minor) ? 'retard correctif' : 'retard mineur' }
+    ($from -eq $to -and -not $suffix) ? 'à jour' : 'en avance'
+}
+
+function Get-BrickVersions {
+    # Versions du harness et des templates dans chaque dépôt actif, comparées au dernier tag de leur source, ou à -Latest.
+    # Un dépôt non cloné, ou sans harness (services, harness), n'a pas de ligne.
+    param([Parameter(Mandatory)] $Config, [string] $Brick, [string] $Latest)
+    $tags = @{}
+    foreach ($repo in $Config.repos | Where-Object { $_.status -eq 'active' }) {
+        $bricks = Get-ProjectBricks -Path $repo.fullPath
+        foreach ($name in $bricks.Keys | Where-Object { -not $Brick -or $_ -eq $Brick }) {
+            $source = $bricks[$name]._src_path
+            if (-not $Latest -and -not $tags.ContainsKey($source)) { $tags[$source] = Get-LatestTag -Source $source }
+            $last = $Latest ? $Latest : $tags[$source]
+            [pscustomobject]@{
+                Depot = $repo.name; Brique = $name; Installee = $bricks[$name]._commit; Derniere = $last
+                Etat = Compare-BrickVersion -Installed $bricks[$name]._commit -Latest $last
+            }
+        }
+    }
+}
+
+# --- Propagation dans un worktree (harness-sync.ps1) --------------------------------------
+
+function Invoke-RepoSync {
+    # Prépare une mise à jour dans un worktree à part et l'ouvre en PR : le dossier de travail du dépôt n'est pas touché.
+    # $Update reçoit le chemin du worktree, y fait les changements et rend le résumé de la PR (une chaîne) ; il lève une
+    # erreur pour refuser. Rend Depot, Etat ('PR ouverte', 'déjà proposé', 'rien à faire', 'arrêté') et Detail. Un arrêt
+    # après la mise à jour garde le worktree, pour finir à la main ; un arrêt avant ne laisse rien.
+    param(
+        [Parameter(Mandatory)] [string] $Slug,
+        [Parameter(Mandatory)] [string] $RepoPath,
+        [Parameter(Mandatory)] [string] $Worktree,
+        [Parameter(Mandatory)] [string] $Branch,
+        [Parameter(Mandatory)] [string] $Title,
+        [Parameter(Mandatory)] [string] $Subject,
+        [Parameter(Mandatory)] [scriptblock] $Update
+    )
+    $row = { param($State, $Detail) [pscustomobject]@{ Depot = ($Slug -split '/')[1]; Etat = $State; Detail = $Detail } }
+    $run = {
+        # Une commande native : sa sortie, ou une erreur qui la cite.
+        param([string] $What, [scriptblock] $Command)
+        $global:LASTEXITCODE = 0
+        $out = (& $Command 2>&1 | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0) { throw "$What : $out" }
+        $out
+    }
+    # Pas d'installation de plugins : le worktree est jetable, et le registre de Claude Code garderait son chemin.
+    $skip = $env:HARNESS_SKIP_PLUGINS
+    $created = $keep = $false
+    try {
+        $env:HARNESS_SKIP_PLUGINS = '1'
+        if (Test-Path -LiteralPath $Worktree) { return & $row 'arrêté' "un worktree précédent est resté : $Worktree (le finir, ou git -C $RepoPath worktree remove --force $Worktree)" }
+        $base = & $run 'branche par défaut' { gh repo view $Slug --json defaultBranchRef --jq .defaultBranchRef.name }
+        $null = & $run 'git fetch' { git -C $RepoPath fetch --quiet --prune origin }
+        if (& $run 'branches' { git -C $RepoPath branch --all --list $Branch "origin/$Branch" }) { return & $row 'déjà proposé' "la branche $Branch existe" }
+        $null = & $run 'worktree' { git -C $RepoPath worktree add --quiet --no-track -b $Branch $Worktree "origin/$base" }
+        $created = $true
+        $summary = @(& $Update $Worktree)[-1]
+        $keep = $true
+        $changes = Get-ProjectChanges -Path $Worktree
+        if ($changes.Conflicts) { return & $row 'arrêté' "conflits à résoudre dans $Worktree : $($changes.Conflicts -join ', ')" }
+        if (-not $changes.Changed) { $keep = $false; return & $row 'rien à faire' "$base est déjà à cette version" }
+        $doctor = pwsh -NoProfile -NonInteractive -File (Join-Path $Worktree '.harness' 'tools' 'doctor.ps1') -Offline 2>&1 | Out-String
+        if ($LASTEXITCODE -ne 0) {
+            $failed = @($doctor -split '\r?\n' | Where-Object { $_ -match '\bFAIL\b' } | ForEach-Object { ($_ -replace '\e\[[\d;]*m').Trim() })
+            return & $row 'arrêté' "doctor en échec dans $Worktree : $($failed -join ' ; ')"
+        }
+        $footer = '🤖 Ouvert par `services/scripts`, sans fusion automatique.'
+        # Commit avant l'issue : un refus du pre-commit ne laisse pas d'issue sans PR. Le numéro s'ajoute ensuite.
+        $null = & $run 'git add' { git -C $Worktree add --all }
+        $null = & $run 'commit' { git -C $Worktree commit --quiet -m $Subject }
+        $issue = & $run 'issue' { gh issue create --repo $Slug --title $Title --label harness-update --body "$summary`n`n- [ ] La PR est relue et fusionnée.`n`n$footer" }
+        $number = ($issue -split '/')[-1]
+        $null = & $run 'commit' { git -C $Worktree commit --quiet --amend -m "$Subject (#$number)" }
+        $null = & $run "push (issue $issue déjà créée)" { git -C $Worktree push --quiet --set-upstream origin $Branch }
+        $body = "Closes #$number`n`n$summary`n`n- $($changes.Changed.Count) fichier(s) changé(s), aucun conflit restant.`n- Doctor du dépôt, hors réseau : aucun échec.`n`n$footer"
+        $pr = & $run "PR (issue $issue et branche $Branch déjà créées)" { gh pr create --repo $Slug --base $base --head $Branch --title $Title --body $body }
+        $keep = $false
+        & $row 'PR ouverte' $pr
+    }
+    catch { & $row 'arrêté' "$($_.Exception.Message)$(if ($created -and $keep) { " (worktree gardé : $Worktree)" })" }
+    finally {
+        $env:HARNESS_SKIP_PLUGINS = $skip
+        if ($created -and -not $keep) {
+            git -C $RepoPath worktree remove --force $Worktree 2>&1 | Out-Null
+            # La branche locale : poussée, elle vit sur GitHub ; sinon elle est vide.
+            git -C $RepoPath branch --quiet -D $Branch 2>&1 | Out-Null
+        }
+    }
+}
+
 # --- Ajout d'une brique à un projet existant (new-project.ps1 -Add) ----------------------
 
 function Resolve-AddTarget {
@@ -497,17 +598,22 @@ function Invoke-CopierUpdate {
         [Parameter(Mandatory)] [string] $Dir,
         [Parameter(Mandatory)] [string] $Answers,
         [string[]] $Data = @(),
+        [string] $Ref,
         [switch] $Harness
     )
     Assert-NoConflict -Path $Path
-    $dataArgs = $Data | ForEach-Object { '--data'; $_ }
+    $dataArgs = @($Data | ForEach-Object { '--data'; $_ }) + @(if ($Ref) { '--vcs-ref'; $Ref })
+    # Le cache Git de Copier, dans AppData par défaut, se casse quand le script tourne depuis une app Windows empaquetée
+    # (Claude Desktop) : AppData y est virtualisé, et le miroir renommé disparaît.
+    $cache = $env:COPIER_CACHE_DIR
+    if (-not $cache) { $env:COPIER_CACHE_DIR = Join-Path ([IO.Path]::GetTempPath()) 'services-copier-cache' }
     Push-Location $Dir
     try {
         $global:LASTEXITCODE = 0
         copier update --quiet --trust --defaults --conflict inline --answers-file $Answers @dataArgs
         $code = $LASTEXITCODE
     }
-    finally { Pop-Location }
+    finally { Pop-Location; $env:COPIER_CACHE_DIR = $cache }
     if ($code -ne 0) { throw "copier update : code de sortie $code" }
     if ($Harness -and (Resolve-ManifestConflict -Path $Path)) {
         Write-Host 'Manifeste du harness régénéré (conflit sans objet).' -ForegroundColor Yellow
@@ -938,6 +1044,6 @@ function Set-DevSecret {
 }
 
 Export-ModuleMember -Function Get-ServicesRoot, Read-ReposConfig, Update-SessionPath, Get-ToolVersion, Get-UpgradeHint,
-    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Get-LatestTag, Resolve-AddTarget, Get-AddPlan, Update-RepoEntryText, Get-ProjectChanges, Get-HarnessDrift, Resolve-ManifestConflict, Assert-NoConflict, Invoke-CopierUpdate, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
+    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Get-LatestTag, Compare-BrickVersion, Get-BrickVersions, Invoke-RepoSync, Resolve-AddTarget, Get-AddPlan, Update-RepoEntryText, Get-ProjectChanges, Get-HarnessDrift, Resolve-ManifestConflict, Assert-NoConflict, Invoke-CopierUpdate, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
     New-DevSecretValue, Get-DevSecretKeys, Get-DevSecretEntries, Read-DevSecretValue, Assert-DevSecretTarget, Set-DevSecret,
     Get-DeclaredFrontPort, Get-DeclaredBackPort, Get-DeclaredDbPort, Get-PortUsage, Get-NextPortBlock, Get-ProjectPorts, Test-PortRegistry
