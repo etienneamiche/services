@@ -101,7 +101,7 @@
 
 **Livrables**
 - Dépôt `harness` (template Copier) : `copier.yml`, le cœur, le **système de modules** (`module.json`), `manifest.json`.
-- `AGENTS.md` et `CLAUDE.md` du projet, avec les imports de `.harness/agents/core.md`.
+- `AGENTS.md` et `CLAUDE.md` du projet, avec l'import de `.harness/conventions/core.md`.
 - Les subagents : `dev`, `architect` et `auditor` (Opus) ; `explorer`, `linter`, `git-ops`, `reviewer` et `cartographer` (Haiku).
 - Les dispatchers PowerShell et toutes les règles de hooks (cadrage §6), avec les profils `minimal / standard / strict`.
 - La protection des secrets (cadrage §17) : permissions `deny`, `secret-guard`, hook Git `pre-commit` + gitleaks, `.gitignore`.

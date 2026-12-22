@@ -133,14 +133,14 @@ Copier ne compose pas plusieurs templates de lui-même. C'est `new-project.ps1` 
 <app>/
 ├── CLAUDE.md                 → une seule ligne : @AGENTS.md (AGENTS.md serait aussi lu sans lui)
 ├── AGENTS.md                 → spécificités du projet + imports :
-│                               @.harness/agents/core.md
-│                               @.harness/agents/<techno>.md   (selon l'archi)
+│                               @.harness/conventions/core.md, qui importe celles des modules
 ├── ARCHITECTURE.md           → au projet
 ├── ROADMAP.md                → au projet. Versions et liens vers les issues
 ├── docs/                     → doc du projet (SPEC.md, décisions…)
 ├── .codegraph/               → index codegraph (ignoré par Git)
 ├── .harness/
-│   ├── agents/*.md           → conventions : core, react, dotnet, python
+│   ├── conventions/*.md      → conventions communes
+│   ├── modules/<techno>/     → conventions et réglages de chaque techno (selon l'archi)
 │   ├── hooks/*.ps1           → un dispatcher par événement (§6)
 │   ├── structural.txt        → liste des « blocs structurels » (§8.3)
 │   └── manifest.json         → empreinte SHA-256 des fichiers du harness
@@ -149,7 +149,7 @@ Copier ne compose pas plusieurs templates de lui-même. C'est `new-project.ps1` 
 │   │                           claudeMdExcludes (instructions de la racine services)
 │   ├── agents/*.md           → subagents à modèle imposé (§5)
 │   └── skills/*/SKILL.md     → les workflows (§7)
-├── scripts/                  → launch.ps1, test.ps1, lint.ps1, build.ps1
+├── scripts/                  → launch.ps1, db.ps1 (harness) ; test.ps1, lint.ps1, build.ps1 (au projet, facultatifs)
 └── .github/
     ├── workflows/            → appels aux workflows réutilisables de harness@vX :
     │                           images.yml (images au tag), packages.yml (Renovate),
@@ -158,7 +158,7 @@ Copier ne compose pas plusieurs templates de lui-même. C'est `new-project.ps1` 
     └── pull_request_template.md
 ```
 
-Une mise à jour du harness ne touche jamais `AGENTS.md`, donc jamais de conflit sur les spécificités du projet. Les workflows réutilisables et la configuration de Renovate vivent dans `harness` : monter de version le harness fait aussi monter la CI. Un dépôt qui doit ajuster Renovate ajoute son propre `renovate.json`.
+Une mise à jour du harness ne réécrit pas `AGENTS.md`, donc jamais de conflit sur les spécificités du projet. Seule une migration (`_migrations` de Copier) peut y corriger un chemin que le harness a renommé. Les workflows réutilisables et la configuration de Renovate vivent dans `harness` : monter de version le harness fait aussi monter la CI. Un dépôt qui doit ajuster Renovate ajoute son propre `renovate.json`.
 
 Le **harness racine** de `services/` est généré par le même dépôt `harness`, avec `kind: root`.
 
@@ -603,7 +603,7 @@ Voir [`ROADMAP.md`](ROADMAP.md) : 12 phases, chacune avec ses livrables, ses tes
 
 ## 21. Conventions de code (phase 3)
 
-**La source de vérité est le harness**, pas ce document : `.harness/agents/conventions.md` (commun) et `.harness/modules/<stack>/conventions.md` ([dépôt `harness`](https://github.com/etienneamiche/harness)). Ce qui suit résume les décisions qui touchent le reste de l'écosystème.
+**La source de vérité est le harness**, pas ce document : `.harness/conventions/conventions.md` (commun) et `.harness/modules/<stack>/conventions.md` ([dépôt `harness`](https://github.com/etienneamiche/harness)). Ce qui suit résume les décisions qui touchent le reste de l'écosystème.
 
 | Sujet | Décision |
 |---|---|
