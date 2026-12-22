@@ -868,14 +868,20 @@ Describe 'Get-RepoAudit et Open-PackageIssue' {
         $repo = New-AuditRepo 'feat: a (#1)' 'ui-v0.1.0' @() '{ "packages": { "ui": { "path": "node/ui" }, "hosting": { "path": "dotnet/h" } } }'
         New-Item -ItemType Directory -Force (Join-Path $repo 'node' 'ui') | Out-Null
         Set-Content (Join-Path $repo 'node' 'ui' 'a.txt') 'x'
+        New-Item -ItemType Directory -Force (Join-Path $repo 'dotnet' 'h') | Out-Null
+        Set-Content (Join-Path $repo 'dotnet' 'h' 'a.txt') 'x'
         git -C $repo add -A; git -C $repo commit -q -m 'feat: b (#2)'; git -C $repo update-ref refs/remotes/origin/main main
         Get-Line (Get-RepoAudit -Slug 'o/libs' -Path $repo -Branch main) 'publication' | Should -Be 'INFO hosting : jamais publié / INFO ui : 1 commit(s) depuis ui-v0.1.0'
     }
-    It 'met un release.json malformé en échec, et finit l''examen : <Release>' -ForEach @(
+    It 'dit ce que release.json a d''inexploitable, et finit l''examen : <Release>' -ForEach @(
         @{ Release = '{ "packages": '; Expected = 'FAIL release.json illisible*' }
         @{ Release = '{ "autre": 1 }'; Expected = 'FAIL release.json illisible*' }
         @{ Release = '{ "packages": ["ui"] }'; Expected = 'FAIL release.json illisible*' }
-        @{ Release = '{ "packages": { "ui": { "registry": "npm" } } }'; Expected = 'FAIL ui : sans « path »*' }
+        @{ Release = '{ "packages": { "ui": { "registry": "npm" } } }'; Expected = 'FAIL ui : « path » absent*' }
+        @{ Release = '{ "packages": { "ui": { "path": ["node/ui"] } } }'; Expected = 'FAIL ui : « path » absent*' }
+        @{ Release = '{ "packages": { "ui": { "path": "node/ancien" } } }'; Expected = 'FAIL ui : « node/ancien » (release.json) introuvable sur main' }
+        @{ Release = '{ "packages": { "ui": { "path": "../ailleurs" } } }'; Expected = 'FAIL ui : « ../ailleurs » (release.json) introuvable sur main' }
+        @{ Release = '{ "packages": {} }'; Expected = 'INFO aucun paquet déclaré*' }
     ) {
         $rows = & { $ErrorActionPreference = 'Stop'; Get-RepoAudit -Slug 'o/libs' -Path (New-AuditRepo 'feat: a (#1)' $null @() $Release) -Branch main }
         Get-Line $rows 'publication' | Should -BeLike $Expected

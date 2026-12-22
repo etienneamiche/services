@@ -101,7 +101,7 @@
 
 **Livrables**
 - Dépôt `harness` (template Copier) : `copier.yml`, le cœur, le **système de modules** (`module.json`), `manifest.json`.
-- `AGENTS.md` et `CLAUDE.md` du projet, avec les imports de `.harness/agents/core.md`.
+- `AGENTS.md` et `CLAUDE.md` du projet, avec l'import de `.harness/conventions/core.md`.
 - Les subagents : `dev`, `architect` et `auditor` (Opus) ; `explorer`, `linter`, `git-ops`, `reviewer` et `cartographer` (Haiku).
 - Les dispatchers PowerShell et toutes les règles de hooks (cadrage §6), avec les profils `minimal / standard / strict`.
 - La protection des secrets (cadrage §17) : permissions `deny`, `secret-guard`, hook Git `pre-commit` + gitleaks, `.gitignore`.
@@ -292,7 +292,7 @@ Release **v0.3.0**.
   - le passage du lundi de Renovate n'a pas encore tourné sur son horaire (premier le 2026-12-21) : ses PR ont été éprouvées par des lancements à la main ;
   - GHCR refuse le premier envoi d'un nouveau paquet : il a fallu relancer trois fois les images de `demo-stack`. À corriger dans le workflow du harness avant la prochaine app ;
   - pnpm 12 attend, dans `libs` et `template-react` ensemble ;
-  - les conventions annoncent `scripts/test.ps1`, `lint.ps1` et `build.ps1`, que le harness ne livre pas. À trancher avec le tri des issues `harness-update` ([#68](https://github.com/etienneamiche/services/issues/68)) ;
+  - les conventions annoncent `scripts/test.ps1`, `lint.ps1` et `build.ps1`, que le harness ne livre pas. Tranché en phase 8 (harness v0.8.0) : ils sont propres au projet, et facultatifs ;
   - `age` manque sur le poste principal. Le doctor s'arrêtait net sur ce cas au lieu de le signaler : c'est corrigé.
 - **Leçons** :
   - un test vert sous Windows ne prouve rien sous Linux : Hosting 0.4.0 n'a jamais été publiée, à cause d'un avertissement que l'hôte n'écrit que sous Linux ;

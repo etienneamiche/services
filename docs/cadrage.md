@@ -119,7 +119,7 @@ Copier ne compose pas plusieurs templates de lui-même. C'est `new-project.ps1` 
 - **Le harness ne connaît que ses `modules`.** `new-project.ps1` les déduit de `archi` (`frontend: react` → `react`, `backend: dotnet` → `dotnet`…). Le harness ne lit pas `archi`.
 - **Les briques se parlent par des questions de liaison** de chaque template : `has_frontend`, `has_backend`, `api` (`openapi` · `none`), `postgres`, `auth`, `google`, les ports. Par exemple, front + back donne `api: openapi` et un client généré côté React, et front seul donne `api: none`. `new-project.ps1` les passe par `--data`. Depuis template-react et template-dotnet v0.4.0, elles sont enregistrées dans le fichier de réponses, jamais cachées (`when: false`) : Copier rendrait sinon les deux versions de sa fusion avec leurs valeurs par défaut.
 - **L'auth se choisit à la création**, par `-Auth forward-auth|oidc` (et `-Google`), pour une archi qui a un back : l'utilisateur et ses permissions viennent de l'API. Le front et le back reçoivent la même valeur. En local, l'API connecte un utilisateur fictif, sans Authentik. `update-project.ps1` refuse un projet dont `repos.yaml` et les briques n'ont pas la même auth.
-- **Chaque fichier a un seul propriétaire.** Un template n'écrit que dans son dossier. Les fichiers communs à la racine (`scripts/launch.ps1`, `scripts/test.ps1`, `scripts/db.ps1`, CI, `.gitignore`) viennent du harness, qui les construit à partir des `module.json` des modules présents. Postgres est une option de `template-dotnet` : son `compose.yaml` vit dans `backend/`, avec le migrateur commun (ADR 0002), et le `scripts/db.ps1` du harness démarre et migre la base au lancement.
+- **Chaque fichier a un seul propriétaire.** Un template n'écrit que dans son dossier. Les fichiers communs à la racine (`scripts/launch.ps1`, `scripts/db.ps1`, CI, `.gitignore`) viennent du harness, qui les construit à partir des `module.json` des modules présents. Postgres est une option de `template-dotnet` : son `compose.yaml` vit dans `backend/`, avec le migrateur commun (ADR 0002), et le `scripts/db.ps1` du harness démarre et migre la base au lancement.
 - **Les ports locaux viennent d'un registre**, la clé `ports` de chaque app dans `repos.yaml`. Chaque app reçoit un bloc de 10 ports à partir de 5200 : `front` au premier, `back` au deuxième, `db` (le Postgres de Docker) au troisième, le reste en réserve. `new-project.ps1` prend le premier bloc libre, en comptant les projets `-Local` présents sur le disque, et passe ses ports aux templates. Ni l'utilisateur ni un agent ne choisissent un port. Le doctor racine signale un port pris deux fois, un bloc mal formé, ou un front, un back ou une base qui ne démarre pas sur son port. Les domaines et l'exposition d'une app déployée sont dans le dépôt privé `homelab` (tableau « Apps » de `docs/adressage.md`) ; la page d'état locale réunit les deux.
 - **Un projet se met à jour par `update-project.ps1`** : `copier update` du harness, puis de chaque brique, au dernier tag, avec les réponses de liaison repassées depuis `archi`, `theme` et `ports` de `repos.yaml`. Le harness passe en premier, car son `copier update` refuse un dépôt dont un dossier a changé. Les changements restent non commités, pour la relecture et la PR de l'app. Limite : l'ancien rendu de la fusion de Copier ne lit que le fichier de réponses. Une brique créée avant v0.4.0 de son template n'y a pas ses réponses de liaison, et sa fusion partirait de leurs valeurs par défaut. Le script refuse donc tout le projet dès qu'une brique a une réponse de liaison non enregistrée ; le README de chaque template dit comment les insérer à la main avant la première mise à jour.
 - **Une brique s'ajoute après coup** : `new-project.ps1 -Name <app> -Add react|dotnet [-Postgres] [-Google]` met à jour les `modules` du harness et les réponses de liaison de la brique présente (`copier update --data`, même version), applique le nouveau template dans son dossier, au port de son bloc, régénère le client de l'API quand le projet a un front et un back, et met à jour le bloc `archi` et les `ports` de `repos.yaml`. Passer de « .NET seul » à « .NET + React » ne crée pas de nouveau projet. Les briques présentes doivent être à leur dernier tag (`update-project.ps1` d'abord), et rien n'est commité. Un front ajouté reprend l'auth du back ; un back ajouté n'en a pas. Ajouter la seule base à un back existant est refusé : `Program.cs` et `appsettings*.json`, que l'app modifie, ne sont jamais réécrits par une mise à jour de `template-dotnet`.
@@ -133,14 +133,14 @@ Copier ne compose pas plusieurs templates de lui-même. C'est `new-project.ps1` 
 <app>/
 ├── CLAUDE.md                 → une seule ligne : @AGENTS.md (AGENTS.md serait aussi lu sans lui)
 ├── AGENTS.md                 → spécificités du projet + imports :
-│                               @.harness/agents/core.md
-│                               @.harness/agents/<techno>.md   (selon l'archi)
+│                               @.harness/conventions/core.md, qui importe celles des modules
 ├── ARCHITECTURE.md           → au projet
 ├── ROADMAP.md                → au projet. Versions et liens vers les issues
 ├── docs/                     → doc du projet (SPEC.md, décisions…)
 ├── .codegraph/               → index codegraph (ignoré par Git)
 ├── .harness/
-│   ├── agents/*.md           → conventions : core, react, dotnet, python
+│   ├── conventions/*.md      → conventions communes
+│   ├── modules/<techno>/     → conventions et réglages de chaque techno (selon l'archi)
 │   ├── hooks/*.ps1           → un dispatcher par événement (§6)
 │   ├── structural.txt        → liste des « blocs structurels » (§8.3)
 │   └── manifest.json         → empreinte SHA-256 des fichiers du harness
@@ -149,7 +149,7 @@ Copier ne compose pas plusieurs templates de lui-même. C'est `new-project.ps1` 
 │   │                           claudeMdExcludes (instructions de la racine services)
 │   ├── agents/*.md           → subagents à modèle imposé (§5)
 │   └── skills/*/SKILL.md     → les workflows (§7)
-├── scripts/                  → launch.ps1, test.ps1, lint.ps1, build.ps1
+├── scripts/                  → launch.ps1, db.ps1 (harness) ; test.ps1, lint.ps1, build.ps1 (au projet, facultatifs)
 └── .github/
     ├── workflows/            → appels aux workflows réutilisables de harness@vX :
     │                           images.yml (images au tag), packages.yml (Renovate),
@@ -158,7 +158,7 @@ Copier ne compose pas plusieurs templates de lui-même. C'est `new-project.ps1` 
     └── pull_request_template.md
 ```
 
-Une mise à jour du harness ne touche jamais `AGENTS.md`, donc jamais de conflit sur les spécificités du projet. Les workflows réutilisables et la configuration de Renovate vivent dans `harness` : monter de version le harness fait aussi monter la CI. Un dépôt qui doit ajuster Renovate ajoute son propre `renovate.json`.
+Une mise à jour du harness ne réécrit pas `AGENTS.md`, donc jamais de conflit sur les spécificités du projet. Seule une migration (`_migrations` de Copier) peut y corriger un chemin que le harness a renommé. Les workflows réutilisables et la configuration de Renovate vivent dans `harness` : monter de version le harness fait aussi monter la CI. Un dépôt qui doit ajuster Renovate ajoute son propre `renovate.json`.
 
 Le **harness racine** de `services/` est généré par le même dépôt `harness`, avec `kind: root`.
 
@@ -603,7 +603,7 @@ Voir [`ROADMAP.md`](ROADMAP.md) : 12 phases, chacune avec ses livrables, ses tes
 
 ## 21. Conventions de code (phase 3)
 
-**La source de vérité est le harness**, pas ce document : `.harness/agents/conventions.md` (commun) et `.harness/modules/<stack>/conventions.md` ([dépôt `harness`](https://github.com/etienneamiche/harness)). Ce qui suit résume les décisions qui touchent le reste de l'écosystème.
+**La source de vérité est le harness**, pas ce document : `.harness/conventions/conventions.md` (commun) et `.harness/modules/<stack>/conventions.md` ([dépôt `harness`](https://github.com/etienneamiche/harness)). Ce qui suit résume les décisions qui touchent le reste de l'écosystème.
 
 | Sujet | Décision |
 |---|---|
