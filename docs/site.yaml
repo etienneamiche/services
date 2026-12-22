@@ -6,14 +6,13 @@
 # Livrables de la phase en cours. Chacun est « fait » si son skill existe (harness ou racine),
 # si son dépôt est actif dans repos.yaml, si son tag existe, ou si done: true.
 deliverables:
-  phase: 8
+  phase: 9
   items:
-    - { label: "harness-status.ps1 : les versions du harness et des templates dans chaque dépôt", path: scripts/harness-status.ps1 }
-    - { label: "harness-sync.ps1 : une PR de mise à jour du harness par dépôt", path: scripts/harness-sync.ps1 }
-    - { label: "template-sync.ps1 : une PR de mise à jour des templates par dépôt", path: scripts/template-sync.ps1 }
-    - { label: "_migrations de Copier : la première renomme .harness/agents en .harness/conventions (harness v0.8.0)", done: true }
-    - { label: "/upstream et le hook structural-watch", done: true }
-    - { label: "audit.ps1", path: scripts/audit.ps1 }
+    - { label: "Le harness racine (kind: root), avec les skills /doctor et /audit-all", skill: audit-all }
+    - { label: "build-catalog.ps1, le catalogue, rules.md et les premiers ADR", path: scripts/build-catalog.ps1 }
+    - { label: "L'agent architect et /start-project, étapes 1 à 6", skill: start-project }
+    - { label: "/evolve", skill: evolve }
+    - { label: "/integrate, essayé sur un site existant", skill: integrate }
 
 # Du travail à la production. Une étape est faite quand sa phase est terminée (✅ dans la roadmap),
 # ou quand son skill existe ; sinon en cours (phase en cours) ou à venir.

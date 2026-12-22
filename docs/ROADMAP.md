@@ -31,7 +31,7 @@
 | 4 ✅ | Process de travail : issues, Project, skills | 2, 3 |
 | 5 ✅ | `template-react`, `libs/ui`, thèmes, *playground* | 4 |
 | 6 ✅ | `template-dotnet`, secrets de dev | 5 |
-| 8 | Mises à jour et propagation | 6 |
+| 8 ✅ | Mises à jour et propagation | 6 |
 | 9 | Harness racine, architecte, `/start-project`, `/evolve`, `/integrate` | 8 |
 | 10 | CI/CD | 9 |
 | 11 | Ce qui dépend de la plateforme k3s | 10 + H1 |
@@ -290,9 +290,9 @@ Release **v0.3.0**.
   - les secrets de dev ont été essayés de bout en bout dans une racine jetable, jamais avec un vrai secret de `homelab` ;
   - la vraie connexion par Authentik et par Google attend la phase 11 ;
   - le passage du lundi de Renovate n'a pas encore tourné sur son horaire (premier le 2026-12-21) : ses PR ont été éprouvées par des lancements à la main ;
-  - GHCR refuse le premier envoi d'un nouveau paquet : il a fallu relancer trois fois les images de `demo-stack`. À corriger dans le workflow du harness avant la prochaine app ;
+  - GHCR refuse le premier envoi d'un nouveau paquet : il a fallu relancer trois fois les images de `demo-stack`. Depuis la v0.8.0 du harness, le workflow retente deux fois ;
   - pnpm 12 attend, dans `libs` et `template-react` ensemble ;
-  - les conventions annoncent `scripts/test.ps1`, `lint.ps1` et `build.ps1`, que le harness ne livre pas. Tranché en phase 8 (harness v0.8.0) : ils sont propres au projet, et facultatifs ;
+  - les conventions annoncent `scripts/test.ps1`, `lint.ps1` et `build.ps1`, que le harness ne livre pas. Tranché en phase 8 (harness v0.8.0) : ils sont propres au projet, et facultatifs, sauf `scripts/test.ps1` dans un template, où `checks.yml` l'exige ;
   - `age` manque sur le poste principal. Le doctor s'arrêtait net sur ce cas au lieu de le signaler : c'est corrigé.
 - **Leçons** :
   - un test vert sous Windows ne prouve rien sous Linux : Hosting 0.4.0 n'a jamais été publiée, à cause d'un avertissement que l'hôte n'écrit que sous Linux ;
@@ -302,7 +302,7 @@ Release **v0.3.0**.
 
 ---
 
-## Phase 8 — Mises à jour et propagation
+## Phase 8 — Mises à jour et propagation ✅
 
 **Livrables**
 - `harness-status.ps1`, `harness-sync.ps1` et `template-sync.ps1`.
@@ -313,6 +313,20 @@ Release **v0.3.0**.
 **Tests et critère de sortie**
 - On publie une version de harness contenant une migration (renommage d'un fichier) et on la propage à **trois projets** : les PR sont correctes et la migration s'est appliquée.
 - Un bloc structurel modifié dans un projet remonte jusqu'au template par `/upstream`, puis redescend dans les autres projets.
+
+**Bilan (2026-12-22)**
+- **Harness [v0.8.0](https://github.com/etienneamiche/harness/releases/tag/v0.8.0)** : `/upstream`, la première migration de Copier (`.harness/agents/` devient `.harness/conventions/`), et une mise à jour de projet fiable de bout en bout.
+- **Dans `services`** : `harness-status.ps1` et `harness-sync.ps1` ([services#74](https://github.com/etienneamiche/services/pull/74)), `template-sync.ps1` ([services#77](https://github.com/etienneamiche/services/pull/77)) et `audit.ps1` ([services#78](https://github.com/etienneamiche/services/pull/78)).
+- **Critère de sortie, propagation** : la v0.8.0 a été proposée à sept dépôts par `harness-sync.ps1`. La migration s'est appliquée dans chacun, et `auditor` a approuvé les sept PR. Une seule s'est arrêtée en route, dans `project-ideas`, sur un conflit de mise en forme fini à la main.
+- **Critère de sortie, `/upstream`** : les source maps cachées du front sont nées dans `demo-stack` ([demo-stack#21](https://github.com/etienneamiche/demo-stack/pull/21)), sont remontées dans le template ([template-react#28](https://github.com/etienneamiche/template-react/pull/28), v0.7.0), puis redescendues. Dans `demo-stack`, la mise à jour ([demo-stack#23](https://github.com/etienneamiche/demo-stack/pull/23)) ne change que le numéro de version : l'écart a disparu. Une seconde app, créée en v0.6.1, a reçu le changement sans conflit.
+- **Réserves** :
+  - `demo-stack` est la seule vraie app : la redescente vers une autre a été essayée sur une app jetable ;
+  - `template-sync.ps1` annonce une brique déjà à jour, et laisse des liens de `node_modules` derrière lui sous Windows ([services#82](https://github.com/etienneamiche/services/issues/82)) ;
+  - garder les source maps dans les images est un compromis qui attend son ADR ([services#83](https://github.com/etienneamiche/services/issues/83)) ;
+  - un dépôt sans front ni back reçoit des workflows inutiles, et son contrôle échoue ([harness#161](https://github.com/etienneamiche/harness/issues/161)).
+- **Leçons** :
+  - un changement qui remonte se vérifie sur l'image, pas seulement sur le build : avec le seul réglage de Vite, le code source du front était téléchargeable ;
+  - une relecture lancée par `claude -p` peut finir sans verdict (limite d'usage, veille du poste) : seul le commentaire publié sur la PR fait foi.
 
 ---
 
