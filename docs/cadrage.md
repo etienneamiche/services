@@ -330,7 +330,7 @@ Les images de base, les actions GitHub, les charts et la fusion automatique des 
 ### 8.2 Un correctif à répercuter sur tous les projets
 - **Le bug est dans `libs`** : correctif, puis publication. Renovate ouvre la PR dans chaque projet qui l'utilise, au passage du lundi ou à la demande.
 - **Le bug est dans un fichier venu d'un template** : circuit du §8.3.
-- **Le bug est dans une lib tierce** : `audit.ps1 -Package <nom>` liste les dépôts concernés et crée une issue `bug` dans chacun.
+- **Le bug est dans une lib tierce** : `audit.ps1 -Package <nom>` liste les dépôts concernés ; avec `-IssueTitle`, il ouvre une issue `bug` dans chacun.
 
 ### 8.3 Un bloc structurel modifié pendant le dev d'une app
 1. `structural-watch` signale la modification.
@@ -494,7 +494,7 @@ Objectif : mettre aux normes un site développé à côté, **sans tout refaire*
 | `harness-sync.ps1` | Propage une version du harness (§8.4) : une branche, une issue et une PR par dépôt en retard, contrôles du dépôt lancés sur la PR, sans fusionner. `-Name` force un dépôt dont la copie locale paraît à jour. `-WhatIf` montre les dépôts concernés |
 | `template-sync.ps1` | Propage les templates (§8.3) : une branche, une issue et une PR par app dont une brique est en retard, contrôles de l'app lancés sur la PR, sans fusionner. `-Name` et `-WhatIf` comme `harness-sync.ps1`. Le harness passe par `harness-sync.ps1` |
 | `release-lib.ps1` | Tague un paquet de `libs` (`ui-v1.2.0`…), déclaré dans `libs/release.json`, à la version de son manifeste et sur `origin/main` seulement. La CI le publie sur son registre : npm, nuget.org, ou GHCR pour une image (`migrator`) |
-| `audit.ps1` | Versions en retard, état de la CI, version déployée comparée au dernier tag, conventions. Les CVE ne sont pas vérifiées |
+| `audit.ps1` | État de chaque dépôt sur sa branche par défaut : versions en retard, CI, commits non publiés, PR ouvertes ou sans issue, messages de commit. `-Package <nom>` liste les dépôts qui déclarent un paquet npm ou NuGet ; `-IssueTitle` y ouvre une issue `bug`. La version déployée s'y ajoutera avec la première app exposée. Les CVE ne sont pas vérifiées |
 
 **Les actions sur l'infra** (`tofu apply`, `ansible-playbook`, `kubectl apply`, `helm upgrade`, `argocd app sync`…) ne passent pas par des scripts racine. Le module `infra` du harness, installé dans `homelab` avant H1, les encadre par sa règle `infra-guard`. Chaque action est refusée avec un code. Elle passe une seule fois, relancée à l'identique, quand l'utilisateur a écrit `ok infra <code>` seul dans un message du chat. La règle exige aussi le cluster nommé (`--context` pour `kubectl`, `--kube-context` pour `helm`) et un plan OpenTofu enregistré. C'est une garde au mieux : l'agent tourne sous le compte de l'utilisateur.
 

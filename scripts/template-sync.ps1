@@ -46,7 +46,7 @@ $sync = Select-SyncTarget -Versions $versions -Name $Name
 if (-not $sync.Targets -and -not $sync.Blind) { Write-Host 'Aucune app en retard sur ses templates.' -ForegroundColor Green; exit 0 }
 
 $results = @(
-    foreach ($row in $sync.Blind) { [pscustomobject]@{ Depot = $row.Depot; Etat = 'mis de côté'; Detail = "version de $($row.Brique) inconnue, installée ou publiée : vérifier son fichier de réponses" } }
+    $sync.Blind
     foreach ($group in $sync.Targets | Group-Object Depot) {
         $app = $group.Name
         $repo = $config.repos | Where-Object name -eq $app
@@ -60,5 +60,4 @@ $results = @(
     }
 )
 if ($results) { $results | Format-Table Depot, Etat, Detail -AutoSize -Wrap | Out-Host }
-# Un aperçu n'a rien tenté : une version inconnue ne le met pas en échec.
-exit ([int] [bool] ($results | Where-Object { $_.Etat -eq 'arrêté' -or ($_.Etat -eq 'mis de côté' -and -not $WhatIfPreference) }))
+exit ([int] (Test-SyncFailed $results -Preview:$WhatIfPreference))

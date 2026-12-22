@@ -167,9 +167,11 @@ $script:BrickAnswers = [ordered]@{
 
 function Read-CopierAnswers {
     # Réponses de premier niveau d'un fichier de réponses de Copier (clé: valeur), en texte. Les listes sont ignorées.
-    param([Parameter(Mandatory)] [string] $Path)
+    # Depuis un fichier (-Path), ou des lignes déjà lues (-Lines).
+    param([Parameter(Mandatory, ParameterSetName = 'Path')] [string] $Path, [Parameter(Mandatory, ParameterSetName = 'Lines')] [AllowEmptyCollection()] [AllowEmptyString()] [string[]] $Lines)
     $answers = [ordered]@{}
-    foreach ($line in Get-Content -LiteralPath $Path) {
+    if ($Path) { $Lines = Get-Content -LiteralPath $Path }
+    foreach ($line in $Lines) {
         if ($line -match '^([_A-Za-z][\w]*):\s*(.*?)\s*$' -and $Matches[2] -ne '') { $answers[$Matches[1]] = $Matches[2].Trim("'", '"') }
     }
     $answers
@@ -177,9 +179,15 @@ function Read-CopierAnswers {
 
 function Get-ProjectBricks {
     # Briques présentes dans le dossier d'un projet, d'après leurs fichiers de réponses : nom → réponses (dont _commit).
-    param([Parameter(Mandatory)] [string] $Path)
+    # Avec -Ref, tels qu'ils sont à cette référence Git, et non sur le disque.
+    param([Parameter(Mandatory)] [string] $Path, [string] $Ref)
     $bricks = [ordered]@{}
     foreach ($brick in $script:BrickAnswers.Keys) {
+        if ($Ref) {
+            $lines = git -C $Path show "${Ref}:$($script:BrickAnswers[$brick] -replace '\\', '/')" 2>$null
+            if ($LASTEXITCODE -eq 0) { $bricks[$brick] = Read-CopierAnswers -Lines @($lines) }
+            continue
+        }
         $file = Join-Path $Path $script:BrickAnswers[$brick]
         if (Test-Path -LiteralPath $file -PathType Leaf) { $bricks[$brick] = Read-CopierAnswers -Path $file }
     }
@@ -339,16 +347,20 @@ function Compare-BrickVersion {
 
 function Get-BrickVersions {
     # Versions du harness et des templates dans chaque dépôt actif, comparées au dernier tag de leur source, ou à -Latest.
-    # Un dépôt non cloné, ou sans harness (services, harness), n'a pas de ligne.
-    param([Parameter(Mandatory)] $Config, [string] $Brick, [string] $Latest)
+    # Un dépôt non cloné, ou sans harness (services, harness), n'a pas de ligne. Versions installées lues sur le disque, ou à
+    # la référence Git que -Refs donne pour ce dépôt (nom → référence).
+    param([Parameter(Mandatory)] $Config, [string] $Brick, [string] $Latest, [hashtable] $Refs = @{})
     $tags = @{}
     foreach ($repo in $Config.repos | Where-Object { $_.status -eq 'active' }) {
-        $bricks = Get-ProjectBricks -Path $repo.fullPath
+        $bricks = Get-ProjectBricks -Path $repo.fullPath -Ref $Refs[$repo.name]
         foreach ($name in $bricks.Keys | Where-Object { -not $Brick -or $_ -eq $Brick }) {
             # Un fichier de réponses tronqué donne une ligne « inconnu », sans arrêter le tableau.
             $source = $bricks[$name].Contains('_src_path') ? [string] $bricks[$name]._src_path : ''
             $installed = $bricks[$name].Contains('_commit') ? [string] $bricks[$name]._commit : ''
-            if (-not $Latest -and $source -and -not $tags.ContainsKey($source)) { $tags[$source] = Get-LatestTag -Source $source }
+            # Une source injoignable aussi : ses briques sont « inconnu », les autres se lisent.
+            if (-not $Latest -and $source -and -not $tags.ContainsKey($source)) {
+                try { $tags[$source] = Get-LatestTag -Source $source } catch { $tags[$source] = $null; Write-Warning $_.Exception.Message }
+            }
             $last = $Latest ? $Latest : $tags[$source]
             [pscustomobject]@{
                 Depot = $repo.name; Brique = $name; Installee = $installed; Derniere = $last
@@ -358,13 +370,161 @@ function Get-BrickVersions {
     }
 }
 
+# --- Etat de l'écosystème (audit.ps1) ------------------------------------------------------
+
+function Test-CommitSubject {
+    # Un titre de commit suit-il la convention : Conventional Commits, et le numéro d'issue ou de PR en fin de titre ?
+    param([Parameter(Mandatory)] [AllowEmptyString()] [string] $Subject)
+    $Subject -cmatch '^(feat|fix|refactor|perf|test|docs|build|chore|ci|style|revert)(\([^()]+\))?!?: \S.* ?\(#\d+\)$'
+}
+
+function Get-PackageUses {
+    # Où un dépôt déclare un paquet npm ou NuGet, à une référence Git : Fichier et Version. Le nom doit être exact.
+    # Les fichiers .jinja des templates comptent ; les fichiers de verrouillage, non : ils citent aussi l'indirect.
+    param(
+        [Parameter(Mandatory)] [string] $Path,
+        [Parameter(Mandatory)] [string] $Ref,
+        [Parameter(Mandatory)] [string] $Package
+    )
+    $files = @(git -C $Path -c core.quotePath=false ls-tree -r --name-only $Ref)
+    if ($LASTEXITCODE -ne 0) { throw "$Path : $Ref illisible." }
+    $name = [regex]::Escape($Package)
+    foreach ($file in $files) {
+        # NuGet ignore la casse des noms, npm non.
+        $pattern = switch -Regex ($file) {
+            '(^|/)package\.json(\.jinja)?$' { "`"$name`"\s*:\s*`"(?<v>[^`"]+)`""; break }
+            '\.(cs|fs)proj(\.jinja)?$|(^|/)Directory\.(Packages|Build)\.(props|targets)(\.jinja)?$' { "(?i)<(?:PackageReference|PackageVersion|GlobalPackageReference)\s[^>]*(?:Include|Update)=`"$name`"[^>]*>"; break }
+            '(^|/)dotnet-tools\.json(\.jinja)?$' { "(?i)`"$name`"\s*:\s*\{\s*`"version`"\s*:\s*`"(?<v>[^`"]+)`""; break }
+        }
+        if (-not $pattern) { continue }
+        $text = (git -C $Path show "${Ref}:$file") -join "`n"
+        foreach ($m in [regex]::Matches($text, $pattern)) {
+            $version = $m.Groups['v'].Success ? $m.Groups['v'].Value : [regex]::Match($m.Value, '(?i)\sVersion(?:Override)?="([^"]+)"').Groups[1].Value
+            [pscustomobject]@{ Fichier = $file; Version = $version ? $version : '(version centrale)' }
+        }
+    }
+}
+
+function Get-BlindDetail([string] $Brick) {
+    # Quoi vérifier quand la version d'une brique est inconnue.
+    "$Brick : version inconnue, installée ou publiée ; vérifier $($script:BrickAnswers[$Brick]) et l'accès à sa source"
+}
+
+function ConvertFrom-GhJson([string] $Json) {
+    # gh rend parfois un texte vide au lieu de [] : ConvertFrom-Json en ferait un élément $null.
+    if ($Json.Trim()) { $Json | ConvertFrom-Json }
+}
+
+function Get-RepoAudit {
+    # L'état d'un dépôt sur -Ref, sa branche par défaut récupérée depuis GitHub : des lignes Depot, Controle, Etat
+    # (OK, INFO, WARN ou FAIL) et Detail. Chaque contrôle rend au moins une ligne, même quand il n'a rien à lire.
+    param(
+        [Parameter(Mandatory)] [string] $Slug,
+        [Parameter(Mandatory)] [string] $Path,
+        [Parameter(Mandatory)] [string] $Branch,
+        [string] $Kind,
+        # Les lignes de Get-BrickVersions pour ce dépôt.
+        [AllowEmptyCollection()] [object[]] $Versions = @()
+    )
+    $ref = "origin/$Branch"
+    $row = { param($item, $state, $detail) [pscustomobject]@{ Depot = $Slug.Split('/')[-1]; Controle = $item; Etat = $state; Detail = $detail } }
+
+    $blind = @($Versions | Where-Object Etat -eq 'inconnu')
+    $late = @($Versions | Where-Object Etat -notin 'à jour', 'inconnu')
+    if ($blind) { & $row 'versions' 'FAIL' (($blind | ForEach-Object { Get-BlindDetail $_.Brique }) -join ' ; ') }
+    if ($late) { & $row 'versions' 'WARN' (($late | ForEach-Object { "$($_.Brique) $($_.Installee) : $($_.Etat) ($($_.Derniere))" }) -join ', ') }
+    if (-not $Versions) { & $row 'versions' 'OK' 'ni harness ni template' }
+    elseif (-not $blind -and -not $late) { & $row 'versions' 'OK' (($Versions | ForEach-Object { "$($_.Brique) $($_.Installee)" }) -join ', ') }
+
+    # Le dernier passage terminé de chaque workflow actif : un workflow supprimé ne compte plus.
+    $json = gh workflow list --repo $Slug --json id,name | Out-String
+    if ($LASTEXITCODE -ne 0) { & $row 'CI' 'FAIL' 'workflows illisibles' }
+    else {
+        $last = @(foreach ($workflow in ConvertFrom-GhJson $json) {
+                $run = gh run list --repo $Slug --workflow $workflow.id --branch $Branch --status completed --limit 1 --json conclusion,url | Out-String
+                if ($LASTEXITCODE -ne 0) { [pscustomobject]@{ Name = $workflow.name; Conclusion = 'illisible'; Url = '' }; continue }
+                ConvertFrom-GhJson $run | ForEach-Object { [pscustomobject]@{ Name = $workflow.name; Conclusion = $_.conclusion; Url = $_.url } }
+            })
+        $red = @($last | Where-Object Conclusion -notin 'success', 'skipped', 'neutral')
+        if ($red) { & $row 'CI' ($red.Conclusion -contains 'illisible' ? 'FAIL' : 'WARN') (($red | ForEach-Object { "$($_.Name) : $($_.Conclusion) $($_.Url)".Trim() }) -join ', ') }
+        else { & $row 'CI' 'OK' ($last ? ($last.Name -join ', ') : "aucun passage sur $Branch") }
+    }
+
+    # libs publie chaque paquet à part (release.json), sous son propre tag <paquet>-vX.Y.Z.
+    $release = (git -C $Path show "${ref}:release.json" 2>$null) -join "`n"
+    if ($release) {
+        $packages = try { ($release | ConvertFrom-Json -AsHashtable -ErrorAction Stop)['packages'] } catch { $null }
+        if ($packages -isnot [System.Collections.IDictionary]) { & $row 'publication' 'FAIL' 'release.json illisible : objet « packages » attendu'; $packages = @{} }
+        foreach ($id in $packages.Keys | Sort-Object) {
+            $folder = $packages[$id] -is [System.Collections.IDictionary] ? "$($packages[$id]['path'])" : ''
+            if (-not $folder) { & $row 'publication' 'FAIL' "$id : sans « path » dans release.json"; continue }
+            $tag = git -C $Path tag --merged $ref --list "$id-v*" --sort=-version:refname | Select-Object -First 1
+            if (-not $tag) { & $row 'publication' 'INFO' "$id : jamais publié"; continue }
+            $count = [int] (git -C $Path rev-list --count --no-merges "$tag..$ref" -- $folder)
+            & $row 'publication' ($count ? 'INFO' : 'OK') ($count ? "$id : $count commit(s) depuis $tag" : "$id : tout est dans $tag")
+        }
+    }
+    $tag = git -C $Path describe --tags --abbrev=0 $ref 2>$null
+    $range = $tag ? "$tag..$ref" : $ref
+    if (-not $release) {
+        $count = [int] (git -C $Path rev-list --count --no-merges $range)
+        if (-not $tag) { & $row 'publication' 'OK' 'aucun tag' }
+        else { & $row 'publication' ($count ? 'INFO' : 'OK') ($count ? "$count commit(s) depuis $tag" : "tout est dans $tag") }
+    }
+
+    $json = gh pr list --repo $Slug --state open --limit 100 --json number,headRefName,closingIssuesReferences | Out-String
+    if ($LASTEXITCODE -ne 0) { & $row 'PR' 'FAIL' 'PR illisibles' }
+    else {
+        $prs = @(ConvertFrom-GhJson $json)
+        # Les PR de Renovate n'ont pas d'issue.
+        $alone = @($prs | Where-Object { $_.headRefName -notlike 'renovate/*' -and -not $_.closingIssuesReferences })
+        $list = "$($prs.Count) ouverte(s) : $(($prs | ForEach-Object { "#$($_.number)" }) -join ', ')"
+        if ($alone) { & $row 'PR' 'WARN' "$list ; sans issue liée : $(($alone | ForEach-Object { "#$($_.number)" }) -join ', ')" }
+        elseif ($prs) { & $row 'PR' 'INFO' $list }
+        else { & $row 'PR' 'OK' 'aucune ouverte' }
+    }
+
+    # Les idées se commitent sans issue.
+    if ($Kind -eq 'ideas') { return }
+    $subjects = @(git -C $Path log --no-merges --max-count=30 --format=%s $range)
+    $since = $tag ? "depuis $tag" : 'sans tag, les 30 derniers au plus'
+    $bad = @($subjects | Where-Object { -not (Test-CommitSubject $_) })
+    if ($bad) { & $row 'commits' 'WARN' "$($bad.Count) hors convention ($since) : $(($bad | Select-Object -First 3) -join ' | ')" }
+    else { & $row 'commits' 'OK' "$($subjects.Count) vu(s) ($since)" }
+}
+
+function Open-PackageIssue {
+    # Ouvre une issue `bug` dans un dépôt qui déclare un paquet, sauf si une issue ouverte a déjà ce titre. Rend Depot,
+    # Etat ('ouverte', 'déjà ouverte', 'à ouvrir' avec -WhatIf, 'refusée' ou 'illisible') et Detail.
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory)] [string] $Slug,
+        [Parameter(Mandatory)] [string] $Package,
+        [Parameter(Mandatory)] [string] $Title,
+        [string] $Body = '',
+        # Les lignes de Get-PackageUses pour ce dépôt.
+        [Parameter(Mandatory)] [object[]] $Uses
+    )
+    $row = { param($state, $detail) [pscustomobject]@{ Depot = $Slug.Split('/')[-1]; Etat = $state; Detail = $detail } }
+    $json = gh issue list --repo $Slug --state open --limit 500 --json title,url | Out-String
+    if ($LASTEXITCODE -ne 0) { return & $row 'illisible' 'issues illisibles : rien ouvert' }
+    $known = @(ConvertFrom-GhJson $json | Where-Object { $_.title.Trim() -eq $Title.Trim() })
+    if ($known) { return & $row 'déjà ouverte' $known[0].url }
+    if (-not $PSCmdlet.ShouldProcess($Slug, "issue « $Title »")) { return & $row 'à ouvrir' $Title }
+    $files = ($Uses | ForEach-Object { "- ``$($_.Fichier)`` : $($_.Version)" }) -join "`n"
+    $url = gh issue create --repo $Slug --title $Title --label bug --body "$Body`n`n## Où ``$Package`` est déclaré`n`n$files".Trim()
+    if ($LASTEXITCODE -ne 0) { return & $row 'refusée' 'GitHub a refusé de créer l''issue' }
+    & $row 'ouverte' "$url"
+}
+
 # --- Propagation dans un worktree (harness-sync.ps1, template-sync.ps1) --------------------------------------
 
 function Invoke-RepoSync {
     # Prépare une mise à jour dans un worktree à part et l'ouvre en PR : le dossier de travail du dépôt n'est pas touché.
-    # $Update reçoit le chemin du worktree, y fait les changements et rend le résumé de la PR (une chaîne) ; il lève une
-    # erreur pour refuser. Rend Depot, Etat ('PR ouverte', 'déjà proposé', 'rien à faire', 'arrêté') et Detail. Un arrêt
-    # après la mise à jour garde le worktree, pour finir à la main ; un arrêt avant ne laisse rien.
+    # $Update reçoit le chemin du worktree, y fait les changements et rend le résumé de la PR (une chaîne), ou
+    # rien s'il s'arrête sur un conflit ; il lève une erreur pour refuser. Rend Depot, Etat ('PR ouverte', 'déjà proposé',
+    # 'rien à faire', 'arrêté') et Detail. Un arrêt après la mise à jour garde le worktree, pour finir à la main ; un arrêt
+    # avant ne laisse rien.
     param(
         [Parameter(Mandatory)] [string] $Slug,
         [Parameter(Mandatory)] [string] $RepoPath,
@@ -449,13 +609,21 @@ function Invoke-RepoSync {
 function Select-SyncTarget {
     # Trie les lignes de Get-BrickVersions pour une propagation : Targets, à mettre à jour (en retard, ou nommées par -Name),
     # et Blind, dont la version installée ou publiée est inconnue. Une ligne de Blind ne se met pas à jour, mais n'empêche
-    # pas les autres.
+    # pas les autres : elle a déjà la forme d'un résultat d'Invoke-RepoSync.
     param([Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Versions, [string[]] $Name)
     $mine = @($Versions | Where-Object { -not $Name -or $_.Depot -in $Name })
     [pscustomobject]@{
         Targets = @($mine | Where-Object { $_.Etat -like 'retard*' -or ($Name -and $_.Etat -ne 'inconnu') })
-        Blind   = @($mine | Where-Object Etat -eq 'inconnu')
+        Blind   = @($mine | Where-Object Etat -eq 'inconnu' | ForEach-Object {
+                [pscustomobject]@{ Depot = $_.Depot; Etat = 'mis de côté'; Detail = Get-BlindDetail $_.Brique }
+            })
     }
+}
+
+function Test-SyncFailed {
+    # Une propagation a-t-elle échoué ? Un aperçu n'a rien tenté : une version inconnue ne le met pas en échec.
+    param([AllowNull()] [AllowEmptyCollection()] [object[]] $Results, [switch] $Preview)
+    [bool] ($Results | Where-Object { $_.Etat -eq 'arrêté' -or ($_.Etat -eq 'mis de côté' -and -not $Preview) })
 }
 
 function Get-TemplateSync {
@@ -1123,6 +1291,6 @@ function Set-DevSecret {
 }
 
 Export-ModuleMember -Function Get-ServicesRoot, Read-ReposConfig, Update-SessionPath, Get-ToolVersion, Get-UpgradeHint,
-    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Get-LatestTag, Compare-BrickVersion, Get-BrickVersions, Select-SyncTarget, Get-TemplateSync, Invoke-TemplateUpdate, Invoke-RepoSync, Resolve-AddTarget, Get-AddPlan, Update-RepoEntryText, Get-ProjectChanges, Get-HarnessDrift, Resolve-ManifestConflict, Assert-NoConflict, Invoke-CopierUpdate, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
+    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Get-LatestTag, Compare-BrickVersion, Get-BrickVersions, Test-CommitSubject, Get-PackageUses, Get-RepoAudit, Open-PackageIssue, Select-SyncTarget, Test-SyncFailed, Get-TemplateSync, Invoke-TemplateUpdate, Invoke-RepoSync, Resolve-AddTarget, Get-AddPlan, Update-RepoEntryText, Get-ProjectChanges, Get-HarnessDrift, Resolve-ManifestConflict, Assert-NoConflict, Invoke-CopierUpdate, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
     New-DevSecretValue, Get-DevSecretKeys, Get-DevSecretEntries, Read-DevSecretValue, Assert-DevSecretTarget, Set-DevSecret,
     Get-DeclaredFrontPort, Get-DeclaredBackPort, Get-DeclaredDbPort, Get-PortUsage, Get-NextPortBlock, Get-ProjectPorts, Test-PortRegistry
