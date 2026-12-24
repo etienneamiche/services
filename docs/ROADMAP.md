@@ -249,7 +249,7 @@ Release **v0.3.0**.
   - le projet généré n'a ni `scripts/test.ps1` ni `scripts/lint.ps1`, que les conventions annoncent : `/ship` a donné les commandes `pnpm` à la place. Ces fichiers communs arrivent avec ceux de la phase 6 ;
   - le premier commit de `/ship` a été refusé par `git-guard` : `git-ops` avait créé le fichier du message dans la même commande que le commit, et le hook, qui lit ce fichier avant l'exécution, l'a trouvé vide. Le commit est passé en deux appels ;
   - le sélecteur de palette et de mode est reporté ([#34](https://github.com/etienneamiche/services/issues/34)) ;
-  - `template-react` n'a que `api: none` et `auth: none` : `api: openapi`, `auth` (`forward-auth`, `oidc`) et `google` passent en phase 6, avec le premier backend ; `realtime` (SignalR) passe en phase 12, avec le serveur du jeu multijoueur.
+  - `template-react` n'a que `api: none` et `auth: none` : `api: openapi`, `auth` (`forward-auth`, `oidc`) et `google` passent en phase 6, avec le premier backend ; `realtime` (SignalR) passe en phase 13, avec le serveur du jeu multijoueur.
 - **Leçons** :
   - Claude Code a désormais un `/ship` intégré, qui masque celui du harness. `"skillOverrides": { "ship-local": "off" }` dans `~/.claude/settings.json` le désactive, sans toucher à `/steward` ; un nouveau poste doit le recevoir ;
   - Biome 2.6 formate aussi le YAML, et Copier écrit entre guillemets simples un `_commit` fait de chiffres : le fichier de réponses de Copier est exclu du format ([template-react#4](https://github.com/etienneamiche/template-react/pull/4)) ;
@@ -387,7 +387,23 @@ Release **v0.3.0**.
 
 ---
 
-## Phase 12 — Jeu multijoueur
+## Phase 12 — Révision du harness à l'usage
+
+*Attend la fin de la phase 11 : le harness a alors servi sur une app exposée, avec la CI/CD complète. On corrige des défauts constatés, pas supposés. D'ici là, chaque gêne se note dans une issue `harness-update` du dépôt `harness`.*
+
+**Livrables**
+- **Le relevé des défauts réels**, tiré de `/retro`, des verdicts d'audit et des issues `harness-update` : demandes d'accord inutiles, audits trop longs, règles ignorées, constats répétés. L'utilisateur choisit ceux à corriger ; rien d'autre ne change.
+- **L'allègement des prompts** (agents, skills, conventions) avant tout ajout : doublons et consignes devenues inutiles.
+- **La mise à jour pour le modèle du moment**, dans le dépôt `harness`, avec le skill `/claude-api` et le guide de prompting de ce modèle : « Corrige uniquement le comportement que je confirme. » Pour Opus 5.6, c'est [cette page](https://platform.claude.com/docs/fr/build-with-claude/prompt-engineering/prompting-claude-opus-5-6) ; elle vise surtout les applications qui appellent l'API, et ses textes ne s'ajoutent pas tels quels à Claude Code. Le modèle et l'effort de chaque agent sont revus.
+- **Une comparaison avant et après** sur les mêmes tâches (une PR à auditer, une petite feature) : qualité, durée, coût. Puis une version du harness, propagée à tous les dépôts.
+
+**Critère de sortie**
+- Chaque défaut retenu ne se reproduit plus sur sa tâche d'essai.
+- Aucun garde-fou n'est affaibli : les tests des hooks et des règles passent, et une tâche où l'agent doit s'arrêter le fait encore.
+
+---
+
+## Phase 13 — Jeu multijoueur
 
 *Attend que le système soit éprouvé et qu'une première app soit exposée : fin de la phase 11 et de H1.*
 
