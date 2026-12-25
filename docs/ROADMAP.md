@@ -383,7 +383,7 @@ Release **v0.3.0**.
 **Critère de sortie**
 - Un projet démarré par `/start-project` tourne sur le cluster.
 - Un signalement envoyé depuis cette app crée une issue expurgée sur son dépôt.
-- Une app générée avec `auth: oidc` et `google` connecte un utilisateur par Google, via Authentik sur le cluster.
+- Une app privée générée avec `auth` connecte un utilisateur par Authelia, et une app publique par Google, dans son back.
 
 ---
 
@@ -410,7 +410,7 @@ Release **v0.3.0**.
 **Livrables.** `template-game-multi`, selon le module `game` :
 - serveur SignalR qui fait autorité, avec les règles en fonctions pures (`Apply`) ;
 - salles avec une file par salle, des codes courts et la reconnexion ;
-- joueurs invités, et connexion Authentik en option ;
+- joueurs invités, et connexion par Google en option, dans le back ;
 - sauvegardes de partie versionnées (option `postgres`) ;
 - client React avec rendu DOM + CSS, et contrats générés depuis le C#.
 
