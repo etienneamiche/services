@@ -273,7 +273,7 @@ Release **v0.3.0**.
 
 **Tests et critère de sortie.**
 - Les combinaisons « .NET seul », « .NET + BDD », « .NET + React », « .NET + React + BDD » et « … + auth » sont générées, lancées et passent le doctor. Les fronts avec backend sont générés avec `api: openapi`, et leur client, généré depuis la spécification OpenAPI du back, appelle l'API en local.
-- `google` est généré et compile avec `auth: oidc` ; la connexion Google réelle s'éprouve avec Authentik, en phase 11.
+- `google` est généré et compile avec `auth: oidc` ; la connexion Google réelle attend la phase 11, où elle passe dans le back : Authelia, le SSO du homelab, ne la propose pas.
 - **`analyzers.globalconfig` tourne sur du vrai code.**
 - **Aucun fichier de secret en clair** n'apparaît sur le disque pendant leur exécution.
 - Un agent crée un secret par `secret-new.ps1` sans que sa valeur apparaisse dans la conversation.
@@ -288,7 +288,7 @@ Release **v0.3.0**.
 - **Critère de sortie** : `demo-stack` a reçu le back et la base par `-Add`, et son tag v0.1.0 a poussé ses trois images privées sur GHCR. `analyzers.globalconfig` tourne sur du vrai code : `template-dotnet` le branche sur chaque projet, avertissements traités en erreurs, et le back de `demo-stack` se construit sans aucun ; la réserve de la phase 3 est levée. Un secret créé par `secret-new.ps1` puis injecté par `launch.ps1` n'a été ni affiché, ni écrit en clair sur le disque (essai dans une racine jetable, [services#49](https://github.com/etienneamiche/services/pull/49)). Le doctor de l'écosystème ne relève aucun échec dans les dépôts. Ses avertissements : le harness en retard d'une version ou plus (`homelab`, `project-ideas`, `harness-sandbox`, `libs` et les deux templates) et l'index codegraph absent de cinq d'entre eux.
 - **Réserves** :
   - les secrets de dev ont été essayés de bout en bout dans une racine jetable, jamais avec un vrai secret de `homelab` ;
-  - la vraie connexion par Authentik et par Google attend la phase 11 ;
+  - la vraie connexion par le SSO (Authentik était prévu, c'est Authelia depuis le 2026-12-24) et par Google attend la phase 11 ;
   - le passage du lundi de Renovate n'a pas encore tourné sur son horaire (premier le 2026-12-21) : ses PR ont été éprouvées par des lancements à la main ;
   - GHCR refuse le premier envoi d'un nouveau paquet : il a fallu relancer trois fois les images de `demo-stack`. Depuis la v0.8.0 du harness, le workflow retente deux fois ;
   - pnpm 12 attend, dans `libs` et `template-react` ensemble ;
@@ -376,6 +376,7 @@ Release **v0.3.0**.
 
 **Livrables**
 - `/start-project` étapes 7 et 8 : PR d'infra et v0 déployée.
+- La connexion Google d'une app publique, gérée par son back : dans `MarbleStudio.Hosting`, puis dans les deux templates, où elle remplace l'option `google` actuelle, sans effet avec Authelia.
 - Le service `feedback` (Turnstile, limite de débit, contenu expurgé, GitHub App).
 - `services-map` et `/map-infra`. `services-map` remplace la page d'état locale (`scripts/build-site.ps1`). D'ici là, cette page reste sur le poste, car elle contient les adresses du homelab. Dès H1, elle peut être servie sur le réseau privé, par Tailscale sur `edge-01`, jamais publiquement.
 - `/homelab` lit l'état réel de l'infra (`kubectl`, `argocd`), en lecture seule. `infra-guard` n'est installé que dans `homelab` (le module `infra` est réservé aux dépôts de type `infra`) : une session ouverte à la racine de `services` n'a pas cette garde. Cette phase choisit entre une règle de lecture seule à la racine et une lecture lancée depuis `homelab`.

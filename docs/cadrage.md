@@ -86,7 +86,7 @@ Toutes les archis se fabriquent **par composition, dans un seul dépôt**. Copie
 ├── .copier-answers.harness.yml    ← version du harness
 ├── frontend/                      ← template-react        (absent si l'app n'a pas de front)
 ├── backend/                       ← template-dotnet ou template-python (absent si pas de back)
-├── deploy/                        ← values.yaml, les réglages du chart générique (dans `homelab`)
+├── deploy/                        ← values.yaml : les réglages de l'app, pour le chart générique que `homelab` héberge
 ├── docs/
 └── …
 ```
@@ -356,7 +356,7 @@ Le projet est **défini avant d'être créé**. Les brouillons vivent dans `serv
 | 4. Définition de l'infra | `architect`, à partir du catalogue, puis ta validation | **Propositions** : cluster (selon `rules.md`), exposition, mode d'auth, base, stockage, sauvegardes, *requests*/*limits*, secrets nécessaires, **impact sur le budget RAM** du cluster → `docs/INFRA.md` |
 | 5. Socle | `new-project.ps1` | Dépôt GitHub, branches `main`/`develop`, templates selon l'archi retenue, `codegraph init`, labels, ajout au Project, entrée dans `repos.yaml`, brouillons déplacés dans `docs/` |
 | 6. Issues | `git-ops` (haiku) | Une issue par feature, un milestone par version, ajout au Project, **liens `#n` réécrits dans `ROADMAP.md`** |
-| 7. PR infra | `git-ops` | Dans `homelab`, tout ce que décrit `INFRA.md` : `config.yaml` de l'app, accès et groupes dans Authelia, secrets SOPS à remplir, et la ligne de l'app dans le tableau « Apps » de `docs/adressage.md` (§3) |
+| 7. PR infra | `git-ops` | Dans `homelab`, tout ce que décrit `INFRA.md` : `config.yaml` de l'app, accès et groupes dans Authelia, numéro et origine de la base, secrets SOPS à remplir, et la ligne de l'app dans le tableau « Apps » de `docs/adressage.md` (§3) |
 | 8. v0 | CI + toi | Squelette tagué `v0.1.0`, image sur GHCR, PR de version dans `homelab`. **Tu fusionnes, ArgoCD déploie** |
 
 ⚠️ Tant que la plateforme k3s/ArgoCD de H1 (la plateforme du homelab) n'existe pas, l'étape 8 s'arrête à la PR ouverte dans `homelab`.
@@ -611,7 +611,7 @@ Voir [`ROADMAP.md`](ROADMAP.md) : 12 phases, chacune avec ses livrables, ses tes
 | Modules du harness | `react`, `dotnet`, `python`, `game` : un projet reçoit ceux de ses stacks. `infra` est réservé au dépôt d'infrastructure, `homelab` |
 | Front | Options `api` (`openapi` · `none`), `auth` (`none` · `forward-auth` · `oidc`), `google`, `realtime`. Le front n'appelle jamais une API tierce : il passe par son backend |
 | Backend .NET | Minimal APIs en tranches verticales (`Features/<Sujet>/<Action>/`), garde-fou par un test d'architecture NetArchTest (ADR 0001). **Database-first** : schéma en SQL, migrations **DbUp** (`NNNN.<issue>.<slug>.sql`), code EF généré par l'agent `db-ops` |
-| Migrations en prod | Une image de migration par app, lancée dans le cluster par un Job ArgoCD, après la base et avant l'app. La CI n'accède jamais à la base |
+| Migrations en prod | Une image de migration par app, lancée dans le cluster par un Job ArgoCD (hook `Sync`), après la base et avant l'app. La CI n'accède jamais à la base |
 | Python | Petits modules uniquement (traitements longs, services internes). Pas de Postgres : au-delà, c'est un backend .NET |
 | Utilisateurs et droits | `ICurrentUser` ; rôles = groupes Authelia `<app>-<rôle>`, traduits en permissions par l'app ; impersonation par l'en-tête `X-Impersonate-User`, avec audit, et « Naviguer en tant que » dans le front |
 | Configuration | `appsettings.json` + `appsettings.Local.json` (sans secret) dans le dépôt de l'app ; **la config de prod vit dans `homelab`** (variables d'environnement), jamais dans le dépôt de l'app |
