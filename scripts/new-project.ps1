@@ -51,10 +51,10 @@
 .PARAMETER Postgres
     Ajoute la base Postgres au back .NET (archis « .NET + BDD » et « .NET + React + BDD ») : Docker est alors requis.
 .PARAMETER Auth
-    none (par défaut), forward-auth (Traefik exige la session Authentik) ou oidc (l'app connecte elle-même l'utilisateur).
-    Avec un back seulement, et se choisit à la création. En local, l'API connecte un utilisateur fictif, sans Authentik.
+    none (par défaut), forward-auth (Traefik exige la session Authelia) ou oidc (l'app connecte elle-même l'utilisateur).
+    Avec un back seulement, et se choisit à la création. En local, l'API connecte un utilisateur fictif, sans Authelia.
 .PARAMETER Google
-    Bouton « Se connecter avec Google » de la page de connexion : avec un front et -Auth oidc.
+    Bouton « Se connecter avec Google » de la page de connexion : avec un front et -Auth oidc. Sans effet avec Authelia, qui ne propose pas cette connexion.
 .PARAMETER Local
     S'arrête avant GitHub et repos.yaml (essais). Le projet reste lançable par launch.ps1 <Name>.
 .PARAMETER Add
@@ -401,7 +401,7 @@ $urls = @(
 ) -join ', '
 Write-Host "Lancer : ./scripts/launch.ps1 $Name ($urls)$(if ($ports.Contains('front') -and $ports.Contains('back')) { ' ; le front relaie /api vers le back' })"
 if ($archi.Auth -ne 'none') {
-    Write-Host "Auth : en local, l'API connecte un utilisateur fictif (backend/src/*.Api/appsettings.Local.json), sans Authentik."
+    Write-Host "Auth : en local, l'API connecte un utilisateur fictif (backend/src/*.Api/appsettings.Local.json), sans Authelia."
 }
 if ($ports.Contains('db')) {
     Write-Host "Base : Postgres local sur 127.0.0.1:$($ports.db), lancé et migré par le lanceur (Docker doit tourner) ; scripts/db.ps1 du projet pour la migrer, régénérer le code EF ou la remettre à zéro."

@@ -81,7 +81,7 @@ $script:ReservedNames = @('drafts', 'scripts', 'docs', 'site')
 function Test-ProjectName {
     # Renvoie la raison du refus d'un nom de projet, ou $null s'il est libre (repos.yaml et disque).
     # -Postgres : 58 caractères au plus, comme le valide template-dotnet (la base dérive son nom de celui de l'app).
-    # -Auth : ni tiret final ni tirets doublés, comme le valide aussi template-dotnet (le nom préfixe les groupes Authentik).
+    # -Auth : ni tiret final ni tirets doublés, comme le valide aussi template-dotnet (le nom préfixe les groupes Authelia).
     param(
         [Parameter(Mandatory)] [AllowEmptyString()] [string] $Name,
         [Parameter(Mandatory)] $Config,
@@ -91,7 +91,7 @@ function Test-ProjectName {
     )
     if ($Name -cnotmatch '^[a-z][a-z0-9-]*$') { return "« $Name » : minuscules, chiffres et tirets, en commençant par une lettre." }
     if ($Postgres -and $Name.Length -gt 58) { return "Avec une base, le nom du projet fait 58 caractères au plus ($($Name.Length) ici)." }
-    if ($Auth -and $Name -match '-(-|$)') { return 'Avec auth, le nom du projet n''a ni tiret final ni tirets doublés : il préfixe ses groupes Authentik.' }
+    if ($Auth -and $Name -match '-(-|$)') { return 'Avec auth, le nom du projet n''a ni tiret final ni tirets doublés : il préfixe ses groupes Authelia.' }
     if ($Name -in $script:ReservedNames) { return "« $Name » est un dossier réservé de la racine services." }
     if (@($Config.repos | Where-Object { $_.name -eq $Name })) { return "« $Name » est déjà dans repos.yaml." }
     $path = Join-Path $Root $Name

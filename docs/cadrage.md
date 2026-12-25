@@ -86,7 +86,7 @@ Toutes les archis se fabriquent **par composition, dans un seul dépôt**. Copie
 ├── .copier-answers.harness.yml    ← version du harness
 ├── frontend/                      ← template-react        (absent si l'app n'a pas de front)
 ├── backend/                       ← template-dotnet ou template-python (absent si pas de back)
-├── deploy/                        ← Chart.yaml + values.yaml (dépend du chart générique)
+├── deploy/                        ← values.yaml : les réglages de l'app, pour le chart générique que `homelab` héberge
 ├── docs/
 └── …
 ```
@@ -118,7 +118,7 @@ Copier ne compose pas plusieurs templates de lui-même. C'est `new-project.ps1` 
 - **`new-project.ps1` porte la liste des archis acceptées** (le tableau ci-dessus), rangée dans le module commun `scripts/lib/Services.psm1` pour ses tests. Il refuse une combinaison absente de la liste, puis lance un `copier copy` pour le harness et un par template, dans son dossier (`frontend/`, `backend/`). Il passe les réponses déduites par `--data`, donc on ne répond jamais deux fois à la même question.
 - **Le harness ne connaît que ses `modules`.** `new-project.ps1` les déduit de `archi` (`frontend: react` → `react`, `backend: dotnet` → `dotnet`…). Le harness ne lit pas `archi`.
 - **Les briques se parlent par des questions de liaison** de chaque template : `has_frontend`, `has_backend`, `api` (`openapi` · `none`), `postgres`, `auth`, `google`, les ports. Par exemple, front + back donne `api: openapi` et un client généré côté React, et front seul donne `api: none`. `new-project.ps1` les passe par `--data`. Depuis template-react et template-dotnet v0.4.0, elles sont enregistrées dans le fichier de réponses, jamais cachées (`when: false`) : Copier rendrait sinon les deux versions de sa fusion avec leurs valeurs par défaut.
-- **L'auth se choisit à la création**, par `-Auth forward-auth|oidc` (et `-Google`), pour une archi qui a un back : l'utilisateur et ses permissions viennent de l'API. Le front et le back reçoivent la même valeur. En local, l'API connecte un utilisateur fictif, sans Authentik. `update-project.ps1` refuse un projet dont `repos.yaml` et les briques n'ont pas la même auth.
+- **L'auth se choisit à la création**, par `-Auth forward-auth|oidc` (et `-Google`), pour une archi qui a un back : l'utilisateur et ses permissions viennent de l'API. Le front et le back reçoivent la même valeur. En local, l'API connecte un utilisateur fictif, sans Authelia. Ces deux modes sont pour une app privée : Authelia n'est pas joignable d'Internet. `-Google` ne fonctionne pas avec elle : la connexion Google d'une app publique est prévue dans son back, et reste à écrire. `update-project.ps1` refuse un projet dont `repos.yaml` et les briques n'ont pas la même auth.
 - **Chaque fichier a un seul propriétaire.** Un template n'écrit que dans son dossier. Les fichiers communs à la racine (`scripts/launch.ps1`, `scripts/db.ps1`, CI, `.gitignore`) viennent du harness, qui les construit à partir des `module.json` des modules présents. Postgres est une option de `template-dotnet` : son `compose.yaml` vit dans `backend/`, avec le migrateur commun (ADR 0002), et le `scripts/db.ps1` du harness démarre et migre la base au lancement.
 - **Les ports locaux viennent d'un registre**, la clé `ports` de chaque app dans `repos.yaml`. Chaque app reçoit un bloc de 10 ports à partir de 5200 : `front` au premier, `back` au deuxième, `db` (le Postgres de Docker) au troisième, le reste en réserve. `new-project.ps1` prend le premier bloc libre, en comptant les projets `-Local` présents sur le disque, et passe ses ports aux templates. Ni l'utilisateur ni un agent ne choisissent un port. Le doctor racine signale un port pris deux fois, un bloc mal formé, ou un front, un back ou une base qui ne démarre pas sur son port. Les domaines et l'exposition d'une app déployée sont dans le dépôt privé `homelab` (tableau « Apps » de `docs/adressage.md`) ; la page d'état locale réunit les deux.
 - **Un projet se met à jour par `update-project.ps1`** : `copier update` du harness, puis de chaque brique, au dernier tag, avec les réponses de liaison repassées depuis `archi`, `theme` et `ports` de `repos.yaml`. Le harness passe en premier, car son `copier update` refuse un dépôt dont un dossier a changé. Les changements restent non commités, pour la relecture et la PR de l'app. Limite : l'ancien rendu de la fusion de Copier ne lit que le fichier de réponses. Une brique créée avant v0.4.0 de son template n'y a pas ses réponses de liaison, et sa fusion partirait de leurs valeurs par défaut. Le script refuse donc tout le projet dès qu'une brique a une réponse de liaison non enregistrée ; le README de chaque template dit comment les insérer à la main avant la première mise à jour.
@@ -356,7 +356,7 @@ Le projet est **défini avant d'être créé**. Les brouillons vivent dans `serv
 | 4. Définition de l'infra | `architect`, à partir du catalogue, puis ta validation | **Propositions** : cluster (selon `rules.md`), exposition, mode d'auth, base, stockage, sauvegardes, *requests*/*limits*, secrets nécessaires, **impact sur le budget RAM** du cluster → `docs/INFRA.md` |
 | 5. Socle | `new-project.ps1` | Dépôt GitHub, branches `main`/`develop`, templates selon l'archi retenue, `codegraph init`, labels, ajout au Project, entrée dans `repos.yaml`, brouillons déplacés dans `docs/` |
 | 6. Issues | `git-ops` (haiku) | Une issue par feature, un milestone par version, ajout au Project, **liens `#n` réécrits dans `ROADMAP.md`** |
-| 7. PR infra | `git-ops` | Dans `homelab`, tout ce que décrit `INFRA.md` : `config.yaml` de l'app, *blueprint* Authentik, base CNPG, secrets SOPS à remplir, et la ligne de l'app dans le tableau « Apps » de `docs/adressage.md` (§3) |
+| 7. PR infra | `git-ops` | Dans `homelab`, tout ce que décrit `INFRA.md` : `config.yaml` de l'app, accès et groupes dans Authelia, numéro et origine de la base, secrets SOPS à remplir, et la ligne de l'app dans le tableau « Apps » de `docs/adressage.md` (§3) |
 | 8. v0 | CI + toi | Squelette tagué `v0.1.0`, image sur GHCR, PR de version dans `homelab`. **Tu fusionnes, ArgoCD déploie** |
 
 ⚠️ Tant que la plateforme k3s/ArgoCD de H1 (la plateforme du homelab) n'existe pas, l'étape 8 s'arrête à la PR ouverte dans `homelab`.
@@ -456,7 +456,7 @@ C'est une **page maison**, pas Storybook. Elle est hébergée sur **GitHub Pages
 
 ## 12. `services-map`
 
-C'est le portail de l'écosystème, déployé sur le cluster au niveau d'exposition `vpn`. C'est une app comme les autres (React seul, thème `tech`), dans un dépôt privé. Elle remplace `homelab-schema` et Homepage.
+C'est le portail de l'écosystème, déployé sur le cluster au niveau d'exposition `prive`. C'est une app comme les autres (React seul, thème `tech`), dans un dépôt privé. Elle remplace `homelab-schema` et Homepage.
 
 - **Page d'infra** : réseau précis de la maison et du VPS, **générée par Claude** (`/map-infra`) depuis `homelab`.
 - **Page des services** : point d'entrée vers toutes les apps, **générée par script** depuis `repos.yaml` et `homelab/clusters/*/apps/*/config.yaml`. Elle affiche l'URL, le cluster, la version déployée et la version du harness de chaque app.
@@ -611,13 +611,13 @@ Voir [`ROADMAP.md`](ROADMAP.md) : 12 phases, chacune avec ses livrables, ses tes
 | Modules du harness | `react`, `dotnet`, `python`, `game` : un projet reçoit ceux de ses stacks. `infra` est réservé au dépôt d'infrastructure, `homelab` |
 | Front | Options `api` (`openapi` · `none`), `auth` (`none` · `forward-auth` · `oidc`), `google`, `realtime`. Le front n'appelle jamais une API tierce : il passe par son backend |
 | Backend .NET | Minimal APIs en tranches verticales (`Features/<Sujet>/<Action>/`), garde-fou par un test d'architecture NetArchTest (ADR 0001). **Database-first** : schéma en SQL, migrations **DbUp** (`NNNN.<issue>.<slug>.sql`), code EF généré par l'agent `db-ops` |
-| Migrations en prod | Une image de migration par app, lancée dans le cluster par un Job ArgoCD *PreSync*. La CI n'accède jamais à la base |
+| Migrations en prod | Une image de migration par app, lancée dans le cluster par un Job ArgoCD (hook `Sync`), après la base et avant l'app. La CI n'accède jamais à la base |
 | Python | Petits modules uniquement (traitements longs, services internes). Pas de Postgres : au-delà, c'est un backend .NET |
-| Utilisateurs et droits | `ICurrentUser` ; rôles = groupes Authentik `<app>-<rôle>`, traduits en permissions par l'app ; impersonation par l'en-tête `X-Impersonate-User`, avec audit, et « Naviguer en tant que » dans le front |
+| Utilisateurs et droits | `ICurrentUser` ; rôles = groupes Authelia `<app>-<rôle>`, traduits en permissions par l'app ; impersonation par l'en-tête `X-Impersonate-User`, avec audit, et « Naviguer en tant que » dans le front |
 | Configuration | `appsettings.json` + `appsettings.Local.json` (sans secret) dans le dépôt de l'app ; **la config de prod vit dans `homelab`** (variables d'environnement), jamais dans le dépôt de l'app |
 | Jeux | Tour par tour et temps réel léger ; serveur qui fait autorité ; sauvegardes de partie versionnées. Action temps réel et client lourd : en réserve |
 | Tests | Unitaires, intégration contre le Postgres local (pas de Testcontainers), composants (Testing Library + MSW), Playwright + axe sur les parcours critiques. Couverture sans seuil bloquant |
 
 **Briques communes de `libs`** : `MarbleStudio.Hosting` (.NET) branche logs, OpenTelemetry, Problem Details, sondes, validation, authentification et `ICurrentUser` ; `MarbleStudio.Migrator` est l'exécutable de migration DbUp. À venir : les clients des API internes (`MarbleStudio.<Service>.Client`). En réserve (voir la roadmap) : `marblestudio-hosting`, l'équivalent Python de Hosting.
 
-**Ajouts au chart générique de `homelab`** : l'exposition `internal` (aucune route, NetworkPolicy limitée à l'app appelante), un volume persistant optionnel, et le Job de migration DbUp à la place du bundle EF prévu au doc 07 §6.
+**À ajouter au chart générique de `homelab`** : l'exposition `internal` (aucune route, NetworkPolicy limitée à l'app appelante) et un volume persistant optionnel.

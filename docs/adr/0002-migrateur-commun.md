@@ -20,7 +20,7 @@ Le migrateur ne dépend pas du code de l'app : il lit des fichiers SQL et une ch
 
 - **L'app ne garde que ses scripts SQL**, dans `backend/db/migrations/`, nommés `NNNN.<issue>.<slug>.sql`. Elle n'a pas de projet de migration.
 - **En local**, le `backend/compose.yaml` posé par template-dotnet déclare deux services : la base Postgres et le migrateur, qui monte `db/migrations` sur `/migrations`. Le `scripts/db.ps1` du harness les pilote (`up`, `migrate`, `scaffold`, `update`, `reset`). Le lanceur migre la base avant de démarrer l'app.
-- **Au déploiement**, l'image de migration de l'app part de l'image commune et y copie ses scripts. Elle est lancée comme le prévoit le cadrage (§21, ligne « Migrations en prod ») : un Job ArgoCD *PreSync* dans le cluster.
+- **Au déploiement**, l'image de migration de l'app part de l'image commune et y copie ses scripts. Elle est lancée comme le prévoit le cadrage (§21, ligne « Migrations en prod ») : un Job ArgoCD dans le cluster. *Mise à jour du 2026-12-25 : en hook `Sync`, après la base et avant l'app, et non `PreSync` comme prévu au départ ; au premier déploiement, la base n'existerait pas encore.*
 - **La version de l'image est épinglée** dans le `compose.yaml` de l'app. Elle change par une mise à jour de template-dotnet.
 
 ## Conséquences
