@@ -10,8 +10,8 @@
       2. contrôle des fichiers du harness : un fichier modifié à la main (et commité) ou absent arrête ce dépôt ;
       3. copier update vers la version visée ; le conflit sans objet du manifeste est résolu (Resolve-ManifestConflict) ;
       4. le doctor du dépôt, hors réseau ;
-      5. commit (le pre-commit du dépôt tourne), push, issue et PR ; contrôles du dépôt (checks.yml)
-         lancés sur la PR ; puis suppression du worktree.
+      5. commit (le pre-commit du dépôt tourne), push, issue et PR ; les contrôles du dépôt (checks.yml)
+         partent sur la PR ; puis suppression du worktree.
 
     Ne fusionne jamais : chaque PR passe par la revue auditor et ta validation.
     Les dépôts passent l'un après l'autre : deux copier update simultanés se disputent le cache de Copier.

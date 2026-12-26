@@ -588,12 +588,13 @@ function Invoke-RepoSync {
         $body = "Closes #$number`n`n$summary`n`n- $($changes.Changed.Count) fichier(s) changé(s), aucun conflit restant.`n- Doctor du dépôt, hors réseau : aucun échec.`n`n$footer"
         $pr = & $run "PR (issue $issue et branche $Branch déjà créées)" { gh pr create --repo $Slug --base $base --head $Branch --title $Title --body $body }
         $keep = $false
-        # La carte de l'issue sur le Project, et les contrôles du dépôt, qui ne partent pas seuls sur une PR. Un refus se
-        # voit, sans annuler la PR ouverte.
+        # La carte de l'issue sur le Project, et les contrôles du dépôt quand son checks.yml, d'un harness d'avant la
+        # v0.9.0, ne part pas seul sur une PR. Un refus se voit, sans annuler la PR ouverte.
         $note = ''
         try { $null = & $run 'issue absente du Project' { gh issue edit $issue --add-project services } }
         catch { $note += " ($($_.Exception.Message))" }
-        if (Test-Path -LiteralPath (Join-Path $Worktree '.github' 'workflows' 'checks.yml')) {
+        $checks = Join-Path $Worktree '.github' 'workflows' 'checks.yml'
+        if ((Test-Path -LiteralPath $checks) -and -not (Select-String -LiteralPath $checks -Pattern '^\s*pull_request:' -Quiet)) {
             try { $null = & $run 'contrôles non lancés (checks.yml)' { gh workflow run checks.yml --repo $Slug --ref $Branch } }
             catch { $note += " ($($_.Exception.Message))" }
         }

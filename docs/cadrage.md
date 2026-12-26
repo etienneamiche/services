@@ -157,7 +157,7 @@ Copier ne compose pas plusieurs templates de lui-même. C'est `new-project.ps1` 
 └── .github/
     ├── workflows/            → appels aux workflows réutilisables de harness@vX :
     │                           images.yml (images au tag), packages.yml (Renovate),
-    │                           checks.yml (contrôles des PR de Renovate)
+    │                           checks.yml (contrôles de chaque PR)
     ├── ISSUE_TEMPLATE/       → feature, bug
     └── pull_request_template.md
 ```
@@ -343,7 +343,7 @@ Les images de base, les actions GitHub, les charts et la fusion automatique des 
 
 ### 8.4 Le harness
 Les deux mécanismes à la fois :
-- **en push** : `harness-sync.ps1` lance `copier update` et ouvre une PR `chore/harness-vX.Y.Z` par dépôt, liée à son issue (label `harness-update`, commun aux deux propagations), et lance les contrôles du dépôt (`checks.yml`) sur la PR. Il travaille dans un *worktree* (`services/.worktrees/<dépôt>`), sans toucher au dossier de travail. Un conflit réel, un fichier du harness modifié à la main et commité, ou un doctor en échec arrête ce dépôt seulement, sans PR. Rien n'est fusionné ;
+- **en push** : `harness-sync.ps1` lance `copier update` et ouvre une PR `chore/harness-vX.Y.Z` par dépôt, liée à son issue (label `harness-update`, commun aux deux propagations). Les contrôles du dépôt (`checks.yml`) partent seuls sur la PR ; le script les lance si le harness installé date d'avant la v0.9.0. Il travaille dans un *worktree* (`services/.worktrees/<dépôt>`), sans toucher au dossier de travail. Un conflit réel, un fichier du harness modifié à la main et commité, ou un doctor en échec arrête ce dépôt seulement, sans PR. Rien n'est fusionné ;
 - **en pull** : un job CI `harness-check` signale le retard, sans faire échouer le build.
 
 ---

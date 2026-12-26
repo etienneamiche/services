@@ -1,0 +1,9 @@
+# Généré par Copier : ne pas modifier à la main. Mise à jour : copier update --trust --answers-file .copier-answers.harness.yml
+_commit: v0.9.0
+_src_path: gh:etienneamiche/harness
+description: 'Dépôt racine de l''écosystème services : règles, décisions et scripts
+    communs'
+hook_profile: standard
+kind: root
+modules: []
+project_name: services
