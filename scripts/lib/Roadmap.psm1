@@ -77,6 +77,17 @@ function Invoke-Gh([string[]] $Arguments) {
     $out | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }
 }
 
+function Read-Roadmap {
+    # Les features de ROADMAP.md, ou de ces versions seulement. Rien à publier est une erreur, qui dit pourquoi.
+    param([Parameter(Mandatory)] [string] $Path, [string[]] $Version)
+    try { $all = @(ConvertFrom-Roadmap -Lines @(Get-Content -LiteralPath $Path)) } catch { throw "$Path : $($_.Exception.Message)" }
+    if (-not $all) { throw "$Path n'a aucune feature : une version « ## v0.1 — Nom », puis des lignes « 1. **Titre** »" }
+    $known = @($all.Version | Select-Object -Unique)
+    $missing = @($Version | Where-Object { $_ -and $_ -notin $known })
+    if ($missing) { throw "$Path n'a aucune feature pour $($missing -join ', ') (versions trouvées : $($known -join ', '))" }
+    $all | Where-Object { -not $Version -or $_.Version -in $Version }
+}
+
 function Publish-Roadmap {
     # Crée les milestones et les issues qui manquent, et écrit chaque numéro dès qu'il est connu : relancée après un échec, la
     # fonction reprend où elle s'est arrêtée. Une issue créée sans que son numéro ait pu être écrit se retrouve par son titre
@@ -84,38 +95,36 @@ function Publish-Roadmap {
     param(
         [Parameter(Mandatory)] [string] $Path,
         [Parameter(Mandatory)] [string] $Repo,
-        # Seulement ces versions (v0.1…). Par défaut, toutes celles de la roadmap.
-        [string[]] $Version,
+        # Les features à publier, lues par Read-Roadmap. Par défaut, toutes.
+        [object[]] $Item = (Read-Roadmap -Path $Path),
         # Appelée avec le numéro de chaque issue créée : la carte du Project.
         [scriptblock] $OnCreated = {}
     )
-    $items = @(ConvertFrom-Roadmap -Lines @(Get-Content -LiteralPath $Path) | Where-Object { -not $Version -or $_.Version -in $Version })
-    if (-not $items) { throw "aucune feature à publier dans $Path : une version « ## v0.1 — Nom », puis des lignes « 1. **Titre** »." }
     $milestones = @(Invoke-Gh 'api', '--paginate', "repos/$Repo/milestones?state=all&per_page=100", '--jq', '.[].title')
-    $todo = @($items | Where-Object { -not $_.Issue })
+    $todo = @($Item | Where-Object { -not $_.Issue })
     $existing = @(if ($todo) { Invoke-Gh 'issue', 'list', '-R', $Repo, '--state', 'all', '--limit', '1000', '--json', 'number,title,milestone' | Out-String | ConvertFrom-Json })
-    foreach ($item in $items) {
-        if ($item.Issue) { [pscustomobject]@{ Version = $item.Version; Issue = $item.Issue; Titre = $item.Title; Etat = 'déjà publiée' }; continue }
-        if ($item.Version -notin $milestones) {
-            Invoke-Gh 'api', "repos/$Repo/milestones", '-f', "title=$($item.Version)", '-f', "description=$(ConvertTo-PlainText $item.VersionName)", '--silent' | Out-Null
-            $milestones += $item.Version
+    foreach ($feature in $Item) {
+        if ($feature.Issue) { [pscustomobject]@{ Version = $feature.Version; Issue = $feature.Issue; Titre = $feature.Title; Etat = 'déjà publiée' }; continue }
+        if ($feature.Version -notin $milestones) {
+            Invoke-Gh 'api', "repos/$Repo/milestones", '-f', "title=$($feature.Version)", '-f', "description=$(ConvertTo-PlainText $feature.VersionName)", '--silent' | Out-Null
+            $milestones += $feature.Version
         }
-        $found = $existing | Where-Object { $_.title -ceq $item.Title -and $_.milestone -and $_.milestone.title -eq $item.Version } | Select-Object -First 1
+        $found = $existing | Where-Object { $_.title -ceq $feature.Title -and $_.milestone -and $_.milestone.title -eq $feature.Version } | Select-Object -First 1
         $state = 'retrouvée'
         $number = if ($found) { [int] $found.number } else {
             $state = 'créée'
             $body = New-TemporaryFile
             try {
-                Set-Content -LiteralPath $body -Value (Format-RoadmapIssue $item) -Encoding utf8NoBOM
-                $url = Invoke-Gh 'issue', 'create', '-R', $Repo, '--title', $item.Title, '--body-file', $body.FullName, '--label', 'feature', '--milestone', $item.Version | Select-Object -Last 1
+                Set-Content -LiteralPath $body -Value (Format-RoadmapIssue $feature) -Encoding utf8NoBOM
+                $url = Invoke-Gh 'issue', 'create', '-R', $Repo, '--title', $feature.Title, '--body-file', $body.FullName, '--label', 'feature', '--milestone', $feature.Version | Select-Object -Last 1
             }
             finally { Remove-Item -LiteralPath $body }
-            if ($url -notmatch '/issues/(\d+)$') { throw "numéro de l'issue « $($item.Title) » illisible : $url" }
+            if ($url -notmatch '/issues/(\d+)$') { throw "numéro de l'issue « $($feature.Title) » illisible : $url" }
             [int] $Matches[1]
         }
-        Set-RoadmapIssue -Path $Path -Item $item -Issue $number
+        Set-RoadmapIssue -Path $Path -Item $feature -Issue $number
         & $OnCreated $number
-        [pscustomobject]@{ Version = $item.Version; Issue = $number; Titre = $item.Title; Etat = $state }
+        [pscustomobject]@{ Version = $feature.Version; Issue = $number; Titre = $feature.Title; Etat = $state }
     }
 }
 
@@ -136,4 +145,4 @@ function Copy-ProjectDraft {
     [pscustomobject]@{ Copied = @($copied); Other = @(Get-ChildItem -LiteralPath $Drafts -Force | Where-Object { $_.Name -notin $copied } | ForEach-Object Name) }
 }
 
-Export-ModuleMember -Function ConvertFrom-Roadmap, Format-RoadmapIssue, Set-RoadmapIssue, Publish-Roadmap, Copy-ProjectDraft
+Export-ModuleMember -Function ConvertFrom-Roadmap, Format-RoadmapIssue, Set-RoadmapIssue, Read-Roadmap, Publish-Roadmap, Copy-ProjectDraft

@@ -1,0 +1,25 @@
+# Secrets en clair : jamais dans Git (cadrage §17, couche 6)
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+*.pem
+*.key
+*.pfx
+*.p12
+secrets.json
+*.dec.yaml
+*.dec.yml
+*.decrypted.*
+
+# OpenTofu : l'état, les plans et les variables contiennent des secrets en clair
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+.terraform/
+
+# Outils
+.codegraph/

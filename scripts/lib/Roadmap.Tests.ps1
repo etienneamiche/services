@@ -121,13 +121,19 @@ Describe 'Publish-Roadmap (gh factice)' {
     }
     It 'se limite aux versions demandées, et place la carte de chaque issue créée' {
         $script:Cards = @()
-        (Publish-Roadmap -Path $file -Repo 'o/wiki' -Version 'v0.2' -OnCreated { param($n) $script:Cards += $n }).Issue | Should -Be 21
+        (Publish-Roadmap -Path $file -Repo 'o/wiki' -Item (Read-Roadmap -Path $file -Version 'v0.2') -OnCreated { param($n) $script:Cards += $n }).Issue | Should -Be 21
         $script:Cards | Should -Be 21
     }
     It 'garde les fins de ligne CRLF' {
         Set-Content -LiteralPath $file -Value ($sample -replace '\r?\n', "`r`n") -NoNewline
         Publish-Roadmap -Path $file -Repo 'o/wiki' | Out-Null
         Get-Content -LiteralPath $file -Raw | Should -Not -Match '(?<!\r)\n'
+    }
+    It 'dit quelles versions existent quand on en demande une absente' {
+        $bad = Join-Path $TestDrive 'mauvaise.md'
+        Set-Content $bad "## ``v0.1`` — Nom`n`n1. Sans gras"
+        { Read-Roadmap -Path $bad } | Should -Throw '*mauvaise.md : ligne 3*'
+        { Read-Roadmap -Path $file -Version 'v0.1', 'v0.9' } | Should -Throw '*pour v0.9 (versions trouvées : v0.1, v0.2)'
     }
     It 'refuse une roadmap sans feature (<_>)' -ForEach '# Roadmap', '' {
         Set-Content -LiteralPath $file -Value $_ -NoNewline

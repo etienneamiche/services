@@ -1,0 +1,4 @@
+# Blocs structurels : fichiers venus d'un template (expressions régulières sur le chemin relatif).
+# Les modules du harness et les templates y ajoutent leurs motifs.
+# Une modification de l'un de ces fichiers est signalée par structural-watch (→ /upstream).
+^scripts/launch\.ps1$

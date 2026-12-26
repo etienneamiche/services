@@ -73,11 +73,22 @@ function Get-ChartOverhead {
     param([Parameter(Mandatory)] [string] $ChartPath, [Parameter(Mandatory)] [string[]] $Brick)
     $overhead = @{}
     foreach ($name in $Brick) {
+        $file = Join-Path $ChartPath 'templates' "$name.yaml"
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "la brique « $name » n'a pas de gabarit templates/$name.yaml" }
         $overhead[$name] = @{ requests = 0; limits = 0 }
-        $kind = $null
-        foreach ($line in Get-Content -LiteralPath (Join-Path $ChartPath 'templates' "$name.yaml")) {
-            if ($line -match '^\s*(requests|limits):\s*$') { $kind = $Matches[1] }
-            elseif ($kind -and $line -match '^\s*memory:\s*([^\s{]+)\s*$') { $overhead[$name][$kind] += ConvertTo-Mebibyte $Matches[1] "mémoire du gabarit $name"; $kind = $null }
+        $lines = @(Get-Content -LiteralPath $file)
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -notmatch '^(\s*)(?:- )?resources:(.*)$') { continue }
+            $indent = $Matches[1].Length
+            # Le bloc : les lignes plus en retrait qui suivent. Une ligne vide ne l'arrête pas.
+            $block = @($Matches[2]; for ($j = $i + 1; $j -lt $lines.Count -and ($lines[$j] -notmatch '^(\s*)\S' -or $Matches[1].Length -gt $indent); $j++) { $lines[$j] }) -join "`n"
+            # Les ressources réglées par les valeurs de la brique sont comptées avec elles.
+            if ($block.Contains(".Values.$name.resources")) { continue }
+            foreach ($kind in 'requests', 'limits') {
+                # Une quantité non lue ne vaut jamais zéro. Chaque bloc du chart déclare les deux : une absence est une erreur.
+                if ($block -notmatch "(?ms)^\s*${kind}:\s*\n(?:(?!^\s*(?:requests|limits):).)*?^\s*memory:\s*([^\s{]+)\s*$") { throw "$kind.memory illisible dans templates/$name.yaml, ligne $($i + 1)" }
+                $overhead[$name][$kind] += ConvertTo-Mebibyte $Matches[1] "$kind.memory de templates/$name.yaml"
+            }
         }
     }
     $overhead
@@ -172,14 +183,17 @@ function Get-ClusterEntry {
 }
 
 function Get-PlatformChart {
-    # Ce que le chart commun des apps sait déployer : le schéma de ses valeurs refuse tout le reste.
+    # Ce que le chart commun des apps sait déployer : ses briques sont dans ses valeurs, et le schéma refuse tout ce qu'il ne nomme pas.
     param([Parameter(Mandatory)] [string] $HomelabPath)
     $chartDir = Join-Path $HomelabPath 'charts' 'app'
     $schema = Get-Content -LiteralPath (Join-Path $chartDir 'values.schema.json') -Raw | ConvertFrom-Json -AsHashtable
     $properties = $schema.properties
+    $bricks = @(Get-ChartBrick (Read-YamlFile (Join-Path $chartDir 'values.yaml')))
+    $refused = @($bricks | Where-Object { -not $properties.Contains($_) })
+    if ($refused) { throw "briques dans values.yaml, absentes de values.schema.json : $($refused -join ', ')" }
     [ordered]@{
         version  = "$((Read-YamlFile (Join-Path $chartDir 'Chart.yaml')).version)"
-        bricks   = @(Get-ChartBrick (Read-YamlFile (Join-Path $chartDir 'values.yaml')))
+        bricks   = $bricks
         exposure = @(Get-Value $properties 'exposure.enum')
         auth     = @(Get-Value $properties 'auth.properties.mode.enum')
         # Tout ce qui n'est pas nommé ici (volume, tâche planifiée, file…) n'est pas couvert.

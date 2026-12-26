@@ -1073,6 +1073,12 @@ Describe 'Invoke-RepoSync' {
         # Sans checks.yml, aucun contrôle à lancer.
         Should -Invoke gh -ModuleName Services -Times 0 -Exactly -ParameterFilter { $args[0] -eq 'workflow' }
     }
+    It 'ne lance pas les contrôles une seconde fois quand ils partent seuls sur la PR' {
+        $sync = New-SyncRepo
+        $update = { param($path) $dir = Join-Path $path '.github' 'workflows'; New-Item -ItemType Directory -Force $dir | Out-Null; Set-Content (Join-Path $dir 'checks.yml') "on:`n  pull_request:`n  workflow_dispatch:"; 'Résumé.' }
+        (Invoke-RepoSync @sync -Update $update).Etat | Should -Be 'PR ouverte'
+        Should -Invoke gh -ModuleName Services -Times 0 -Exactly -ParameterFilter { $args[0] -eq 'workflow' }
+    }
     It 'lance les contrôles du dépôt sur la PR, et garde la PR quand GitHub les refuse' {
         $sync = New-SyncRepo
         $update = { param($path) $dir = Join-Path $path '.github' 'workflows'; New-Item -ItemType Directory -Force $dir | Out-Null; Set-Content (Join-Path $dir 'checks.yml') 'x'; 'Résumé.' }

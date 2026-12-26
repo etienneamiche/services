@@ -46,7 +46,7 @@ hidden: { type: str, when: false }
         # Après le tag déployé : ne compte pas.
         New-File "$Root/shop/deploy/values.yaml" 'frontend: { enabled: false }'
         New-File "$Root/homelab/charts/app/Chart.yaml" 'version: 0.3.0'
-        New-File "$Root/homelab/charts/app/values.schema.json" '{ "properties": { "exposure": { "enum": ["prive", "public"] }, "auth": { "properties": { "mode": { "enum": ["none"] } } }, "frontend": {}, "backend": {} } }'
+        New-File "$Root/homelab/charts/app/values.schema.json" '{ "properties": { "exposure": { "enum": ["prive", "public"] }, "auth": { "properties": { "mode": { "enum": ["none"] } } }, "frontend": {}, "backend": {}, "postgres": {} } }'
         New-File "$Root/homelab/charts/app/values.yaml" @'
 frontend: { enabled: false, resources: { requests: { memory: 16Mi }, limits: { memory: 64Mi } } }
 backend: { enabled: false, resources: { requests: { memory: 96Mi }, limits: { memory: 256Mi } } }
@@ -69,6 +69,7 @@ job:
   resources:
     requests:
       memory: 32Mi
+
     limits:
       memory: 128Mi
 '@
@@ -191,13 +192,17 @@ Describe 'New-Catalog avec une source abîmée' {
         @{ What = 'une machine inconnue'; File = 'homelab/tofu/proxmox/main.tf'; Text = ''; Warning = '*k3s-01 introuvable*' }
         @{ What = 'un tag déployé absent'; File = 'homelab/clusters/home/apps/shop/config.yaml'; Text = "version: 9.9.9`nexposure: public"; Warning = '*app shop*v9.9.9*' }
         @{ What = 'une quantité illisible'; File = 'homelab/clusters/home/apps/shop/config.yaml'; Text = "version: 1.2.0`nvalues: { backend: { resources: { limits: { memory: lots } } } }"; Warning = '*app shop*backend.resources.limits.memory*lots*' }
+        @{ What = 'une brique sans gabarit'; File = 'homelab/charts/app/templates/postgres.yaml'; Text = $null; Warning = '*postgres*pas de gabarit*' }
+        @{ What = 'une quantité réglée ailleurs'; File = 'homelab/charts/app/templates/postgres.yaml'; Text = "resources:`n  requests:`n    memory: {{ .Values.other }}`n  limits:`n    memory: 64Mi"; Warning = '*requests.memory illisible*postgres.yaml, ligne 1' }
+        @{ What = 'une brique que le schéma refuse'; File = 'homelab/charts/app/values.schema.json'; Text = '{ "properties": { "frontend": {}, "backend": {} } }'; Warning = '*absentes de values.schema.json : postgres' }
         @{ What = 'un template cassé'; File = 'template-react/copier.yml'; Text = 'a: [b'; Warning = 'template-react*' }
         @{ What = 'un release.json cassé'; File = 'libs/release.json'; Text = '{'; Warning = 'libs*' }
     ) {
-        Set-Content -LiteralPath (Join-Path $root $File) -Value $Text
+        if ($null -eq $Text) { Remove-Item -LiteralPath (Join-Path $root $File) } else { Set-Content -LiteralPath (Join-Path $root $File) -Value $Text }
         $catalog = New-Catalog -Root $root
-        $catalog.Warnings | Should -HaveCount 1
         $catalog.Warnings[0] | Should -BeLike $Warning
+        # Un chart illisible laisse aussi ses apps sans plafond : leur avertissement suit la cause.
+        @($catalog.Warnings | Where-Object { $_ -notlike 'app shop : chart des apps illisible' }) | Should -HaveCount 1
         $catalog.Data.harness.version | Should -Be 'v0.10.0'
         $catalog.Data.platform.clusters[0].components.name | Should -Contain 'traefik'
         Format-Catalog -Data $catalog.Data -Warnings $catalog.Warnings | Should -Match 'Incomplet'

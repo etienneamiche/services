@@ -282,8 +282,7 @@ $draftRoadmap = Join-Path $drafts 'ROADMAP.md'
 $draft = $null
 $hasRoadmap = Test-Path -LiteralPath $draftRoadmap -PathType Leaf
 if ($hasRoadmap) {
-    $features = try { @(ConvertFrom-Roadmap -Lines @(Get-Content -LiteralPath $draftRoadmap)) } catch { Stop-NewProject "$draftRoadmap : $($_.Exception.Message)." }
-    if (-not $features) { Stop-NewProject "$draftRoadmap n'a aucune feature : une version « ## v0.1 — Nom », puis des lignes « 1. **Titre** »." }
+    try { Read-Roadmap -Path $draftRoadmap | Out-Null } catch { Stop-NewProject "$($_.Exception.Message)." }
 }
 
 # --- 2 à 5. Création, étape par étape ----------------------------------------------
@@ -387,11 +386,11 @@ try {
         # Seulement une fois poussés : Git ignore les brouillons, et ils n'ont pas d'autre copie sûre avant. Un fichier
         # retenu par un éditeur n'arrête pas la création : tout le reste est à faire.
         if ($steps.Push -in $done -and $draft) {
-            try {
-                foreach ($file in $draft.Copied) { Remove-Item -LiteralPath (Join-Path $drafts $file) -ErrorAction Stop }
-                if (-not (Get-ChildItem -LiteralPath $drafts -Force)) { Remove-Item -LiteralPath $drafts -ErrorAction Stop }
+            $kept = foreach ($file in $draft.Copied) {
+                try { Remove-Item -LiteralPath (Join-Path $drafts $file) -ErrorAction Stop } catch { $file }
             }
-            catch { Write-Host "Brouillons à retirer à la main de $drafts (ils sont dans le dépôt) : $($_.Exception.Message)" -ForegroundColor Yellow }
+            if ($kept) { Write-Host "À retirer à la main de $drafts, déjà dans le dépôt : $($kept -join ', ')." -ForegroundColor Yellow }
+            elseif (-not (Get-ChildItem -LiteralPath $drafts -Force)) { Remove-Item -LiteralPath $drafts -ErrorAction SilentlyContinue }
         }
 
         Invoke-Step $steps.Entry {
