@@ -9,7 +9,7 @@
       créés ou remis au bon format. Les labels créés par défaut par GitHub sont retirés, seulement
       si aucune issue ni PR ne les utilise.
     - Ruleset : sur chaque dépôt actif et public de type harness, template ou libs, `main` exige une
-      PR fusionnée en squash, refuse le force-push et la suppression, et personne ne contourne la
+      PR fusionnée en squash, aux statuts `checks` (la CI) et `auditor` (la revue) verts, refuse le force-push et la suppression, et personne ne contourne la
       règle. Il est créé, ou remis au bon format s'il a été modifié.
     - Project : « services », privé, avec un champ Status à cinq colonnes (Idée → Fait), et les dépôts
       actifs rattachés. Les colonnes ne sont réécrites que tant que le Project est vide : le faire
@@ -79,6 +79,9 @@ $prParameters = [ordered]@{
     required_review_thread_resolution = $false
     allowed_merge_methods             = @('squash')
 }
+# Les statuts exigés sur le dernier commit de la PR. Un dépôt dont le harness ne les pose pas encore ne pourrait plus
+# rien fusionner : le mettre à jour d'abord.
+$requiredChecks = 'auditor', 'checks'
 $ruleset = [ordered]@{
     name          = $rulesetName
     target        = 'branch'
@@ -90,6 +93,12 @@ $ruleset = [ordered]@{
         @{ type = 'deletion' }
         @{ type = 'non_fast_forward' }
         @{ type = 'pull_request'; parameters = $prParameters }
+        # Pas de branche à jour exigée : chaque fusion obligerait à refaire la CI et la revue des autres PR ouvertes.
+        @{ type = 'required_status_checks'; parameters = [ordered]@{
+                strict_required_status_checks_policy = $false
+                required_status_checks               = @($requiredChecks | ForEach-Object { @{ context = $_ } })
+            }
+        }
     )
 }
 function Test-RulesetCurrent($have) {
@@ -104,6 +113,9 @@ function Test-RulesetCurrent($have) {
     foreach ($key in $prParameters.Keys) {
         if ((@($current.$key) -join ',') -ne (@($prParameters[$key]) -join ',')) { return $false }
     }
+    $checks = ($have.rules | Where-Object type -eq 'required_status_checks').parameters
+    if ($checks.strict_required_status_checks_policy) { return $false }
+    if ((@($checks.required_status_checks.context | Sort-Object) -join ',') -cne ($requiredChecks -join ',')) { return $false }
     $true
 }
 
