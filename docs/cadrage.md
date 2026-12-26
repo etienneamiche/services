@@ -193,21 +193,21 @@ L'agent `architect` du harness racine ne lit pas tous les dépôts à chaque foi
 
 ```
 services/docs/catalog/
-├── catalog.json        ← GÉNÉRÉ par build-catalog.ps1 :
-│                          · templates : options, versions (lues dans leurs copier.yml)
+├── catalog.json        ← GÉNÉRÉ par build-catalog.ps1, non versionné :
+│                          · templates : options (lues dans leurs copier.yml), versions (tags)
 │                          · libs : paquets et versions publiées
-│                          · plateforme : clusters, niveaux d'exposition, modes d'auth,
-│                            CNPG, stockage, sauvegardes (lus dans homelab)
-│                          · budget : RAM et CPU réservés et libres par cluster
+│                          · plateforme : clusters et leurs briques ; expositions, modes d'auth
+│                            et réglages du chart commun (lus dans homelab)
+│                          · budget : mémoire de chaque cluster, prise et libre
 │                          · apps existantes : archi, cluster, exposition (repos.yaml)
-├── CAPABILITIES.md     ← GÉNÉRÉ : la même chose, lisible
+├── CAPABILITIES.md     ← GÉNÉRÉ, non versionné : la même chose, lisible
 └── rules.md            ← écrit à la main : règles d'affectation (ex. « une app ne va
                            sur le VPS que si elle doit survivre à une coupure de la maison »)
 ```
 
 Les décisions d'architecture de l'écosystème sont à part, dans `services/docs/adr/` (une par fichier, numérotées).
 
-`build-catalog.ps1` est relancé par `pull-all.ps1` et à chaque release du harness, d'un template ou de `libs`. L'architecte raisonne donc toujours sur l'état réel, pas sur un souvenir.
+`build-catalog.ps1` est relancé par `pull-all.ps1`, et se lance à la main après une release. Il lit les dépôts clonés, sans réseau : l'architecte raisonne sur l'état de Git, pas sur un souvenir. Une source illisible est signalée en tête de `CAPABILITIES.md`, et la mémoire libre n'est donnée que si tout son calcul est lisible. **Les deux fichiers générés ne sont pas versionnés** : ils décrivent le homelab, privé, et `services` est public.
 
 **Filet de sécurité : `CLAUDE_CODE_SUBAGENT_MODEL=haiku`.** Cette variable, posée dans `settings.json` → `env`, ne s'applique qu'aux agents **sans modèle déclaré**, comme `general-purpose`. Elle n'écrase ni un modèle déclaré ni `inherit`.
 
@@ -489,7 +489,7 @@ Objectif : mettre aux normes un site développé à côté, **sans tout refaire*
 | `new-project.ps1` | Étape 5 de `/start-project` (le socle, §9). Refuse une archi absente de la liste (§3). Attribue le bloc de ports suivant (§3). Lance aussi **`codegraph init`** |
 | `launch.ps1 <app>` | Délègue au `scripts/launch.ps1` de l'app : Postgres (Docker), `dotnet watch`, `uv run`, `vite`. Avec auth, l'API connecte un utilisateur fictif en local |
 | `harness-doctor.ps1` | Diagnostic complet du poste, de la racine (ports locaux compris) et de chaque dépôt, avec autotests des hooks (§18) |
-| `build-catalog.ps1` | Régénère le catalogue de l'architecte (§5) |
+| `build-catalog.ps1` | Régénère le catalogue de l'architecte (§5), sans réseau. `pull-all.ps1` le relance |
 | `harness-status.ps1` | Tableau des versions (harness et templates) de chaque dépôt, comparées aux derniers tags (`-Late` : les retards seulement) |
 | `harness-sync.ps1` | Propage une version du harness (§8.4) : une branche, une issue et une PR par dépôt en retard, contrôles du dépôt lancés sur la PR, sans fusionner. `-Name` force un dépôt dont la copie locale paraît à jour. `-WhatIf` montre les dépôts concernés |
 | `template-sync.ps1` | Propage les templates (§8.3) : une branche, une issue et une PR par app dont une brique est en retard, contrôles de l'app lancés sur la PR, sans fusionner. `-Name` et `-WhatIf` comme `harness-sync.ps1`. Le harness passe par `harness-sync.ps1` |

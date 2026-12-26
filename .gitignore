@@ -13,5 +13,9 @@
 !/docs/
 !/repos.yaml
 
+# Catalogue de l'architecte, généré : il décrit le homelab, privé (scripts/build-catalog.ps1)
+/docs/catalog/catalog.json
+/docs/catalog/CAPABILITIES.md
+
 # Brouillons de /start-project (cadrage §9) : jamais versionnés ici
 /drafts/
