@@ -160,7 +160,7 @@ On garde **Claude Code** et on branche seulement son modèle sur l'abonnement Ki
    ```
    Une erreur de `-Probe` dit ce qui ne va pas (clé refusée, modèle inconnu…) : corriger `KIMI_BASE_URL`, `KIMI_MODEL` ou `KIMI_FAST_MODEL` (selon le modèle en erreur), puis relancer.
 
-**À chaque session**, dans le terminal (pas l'application de bureau), **depuis le dépôt où l'on travaille**, là où l'on lancerait `claude` d'habitude. Claude Code ne charge que le harness de ce dossier : ses hooks, ses agents, ses skills et sa mémoire. La racine `services` n'a pas encore de harness (phase 9) : une session lancée là n'a ni hooks ni agents, et le script le signale.
+**À chaque session**, dans le terminal (pas l'application de bureau), **depuis le dépôt où l'on travaille**, là où l'on lancerait `claude` d'habitude. Claude Code ne charge que le harness de ce dossier : ses hooks, ses agents, ses skills et sa mémoire. La racine `services` a aussi le sien, avec les skills transverses comme `/start-project`.
 
 ```powershell
 cd C:\repo\services\homelab

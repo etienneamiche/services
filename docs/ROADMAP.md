@@ -32,10 +32,11 @@
 | 5 ✅ | `template-react`, `libs/ui`, thèmes, *playground* | 4 |
 | 6 ✅ | `template-dotnet`, secrets de dev | 5 |
 | 8 ✅ | Mises à jour et propagation | 6 |
-| 9 | Harness racine, architecte, `/start-project`, `/evolve`, `/integrate` | 8 |
-| 10 | CI/CD | 9 |
+| 9 ✅ | Harness racine, architecte, `/start-project`, `/evolve`, `/integrate` | 8 |
+| 10 ✅ | CI/CD | 9 |
 | 11 | Ce qui dépend de la plateforme k3s | 10 + H1 |
-| 12 | Jeu multijoueur : `template-game-multi` | 11 |
+| 12 | Révision du harness à l'usage | 11 |
+| 13 | Jeu multijoueur : `template-game-multi` | 12 |
 
 > **Décision du 2026-12-18.** Le jeu multijoueur, d'abord prévu en phase 7, passe en dernier : il attend un système éprouvé et une première app exposée. Après la phase 6 vient donc la phase 8, et les autres numéros ne changent pas.
 
@@ -267,7 +268,7 @@ Release **v0.3.0**.
 - **Les secrets de dev** : `homelab/secrets/dev/<app>.sops.yaml`, injectés par `launch.ps1` via `sops exec-env`. Les scripts `secret-new.ps1` (valeur générée, jamais affichée, utilisable par un agent) et `secret-set.ps1` (saisie masquée par toi).
 - `setup-workstation.ps1` : SDK .NET 11 et outil `csharp-ls` (pour le plugin `csharp-lsp`). La phase cible .NET 11 : une version STS, supportée aussi longtemps que .NET 10 LTS.
 - `new-project.ps1` : les archis de la phase 6, avec `-Auth` et `-Google`, et l'option `-Add <brique>`, qui ajoute une brique à un projet existant (cadrage §3). `update-project.ps1` met à jour les briques d'un projet ; template-react et template-dotnet v0.4.0 enregistrent leurs réponses de liaison.
-- **Une CI minimale des apps**, avancée de la phase 10. Comme tout fichier commun à la racine d'une app, son workflow vient du harness (cadrage §3). À chaque tag, il construit les images de l'app (front, back, migration) et les pousse, privées, sur GHCR. Il installe les paquets de `libs` depuis npm et nuget.org, sans jeton, et pousse avec le `GITHUB_TOKEN` du workflow (`permissions` : `contents: read` et `packages: write`). Ni tests, ni GitVersion, ni PR dans `homelab` : ils restent en phase 10. Livrée par le harness v0.7.0 et les Dockerfiles de template-react et template-dotnet v0.6.0.
+- **Une CI minimale des apps**, avancée de la phase 10. Comme tout fichier commun à la racine d'une app, son workflow vient du harness (cadrage §3). À chaque tag, il construit les images de l'app (front, back, migration) et les pousse, privées, sur GHCR. Il installe les paquets de `libs` depuis npm et nuget.org, sans jeton, et pousse avec le `GITHUB_TOKEN` du workflow (`permissions` : `contents: read` et `packages: write`). Ni tests, ni PR dans `homelab` : ils restent en phase 10. Livrée par le harness v0.7.0 et les Dockerfiles de template-react et template-dotnet v0.6.0.
 - **La mise à jour des paquets npm et NuGet**, avancée elle aussi de la phase 10 : chaque lundi, Renovate ouvre ses PR dans `libs`, les templates et les apps, et les contrôles du dépôt tournent sur chacune (cadrage §8.1). Livrée par le harness v0.7.1.
 - **Les conventions du module `dotnet` du harness selon l'ADR 0001** : des minimal APIs en tranches verticales, comme `template-dotnet`. Livrées par le harness v0.7.2.
 
@@ -330,7 +331,7 @@ Release **v0.3.0**.
 
 ---
 
-## Phase 9 — Harness racine, architecte et démarrage de projet
+## Phase 9 — Harness racine, architecte et démarrage de projet ✅
 
 **Livrables**
 - Le harness racine (`kind: root`), avec les skills `/doctor` et `/audit-all`.
@@ -344,9 +345,18 @@ Release **v0.3.0**.
 - Un besoin non couvert déclenche bien `/evolve`.
 - Un site existant reçoit son rapport `INTEGRATION.md`.
 
+**Bilan (2026-12-26)**
+- **Harness [v0.9.0](https://github.com/etienneamiche/harness/releases/tag/v0.9.0)**, installé aussi à la racine : `/start-project`, `/evolve`, `/integrate`, `/audit-all` et `/doctor`. Dans `services` : le catalogue ([services#90](https://github.com/etienneamiche/services/pull/90)) et les issues ouvertes depuis la roadmap ([services#92](https://github.com/etienneamiche/services/pull/92)).
+- **`/start-project`** : `cockpit`, le tableau de bord des PR, est né de l'idée 8. Son dépôt a ses docs, sa roadmap et 7 issues liées ; ses tests passent dès la création.
+- **`/evolve`** : une app privée avec un back ne pouvait pas passer par Authelia. Le besoin a donné une PR sur le chart commun, dans `homelab`.
+- **Réserves** :
+  - `/integrate` n'a été essayé que sur un petit site factice, écrit pour l'occasion. Ce critère de sortie est levé pour ne pas retarder la suite : le rapport d'un vrai site attend que tu en choisisses un ([services#102](https://github.com/etienneamiche/services/issues/102)) ;
+  - les trois skills ont été suivis pas à pas dans une session déjà ouverte, sans être lancés par leur commande (même issue).
+- **Leçon** : quand la décision est déjà écrite quelque part, un nouvel ADR ne fait que la répéter. `/evolve` passe alors directement à l'issue.
+
 ---
 
-## Phase 10 — CI/CD
+## Phase 10 — CI/CD ✅
 
 **Livrables**
 - Les workflows réutilisables dans `harness` : build, tests, lint, gitleaks, `harness-check` et doctor au niveau dépôt.
@@ -356,7 +366,7 @@ Release **v0.3.0**.
   - **un contrôle de statut « auditor »**, que la revue `/audit-pr` publie sur le commit revu.
 
   `homelab` et les apps, privés, gardent leur limite connue, faute de protection de branche gratuite : seuls le harness et la revue `auditor` les protègent.
-- GitVersion et le gitflow des apps, avec les images publiées, privées, sur GHCR. La CI complète des apps (build, tests, lint, gitleaks) remplace la CI minimale de la phase 6.
+- Le gitflow des apps, avec les images publiées, privées, sur GHCR. La CI complète des apps (build, tests, lint, gitleaks) remplace la CI minimale de la phase 6.
 - Le *playground* sur GitHub Pages. La publication de `libs` sur npm et nuget.org est déjà en place depuis la phase 6.
 - **La CI de `harness`** : génération de chaque archi, build, tests et Pester en `-Deep`.
 - Renovate, en place depuis la phase 6 pour npm et NuGet, s'étend aux images de base, aux actions GitHub et aux charts, et fusionne seul les correctifs et les dépendances de dev quand la CI est verte.
@@ -367,6 +377,18 @@ Release **v0.3.0**.
 - Une release d'app produit son image et ouvre sa PR dans `homelab`.
 - Une PR Renovate passe et est fusionnée automatiquement.
 - La CI de `harness` refuse une release qui casse une archi.
+
+**Bilan (2026-12-26)**
+- **La CI** : `checks.yml` tourne sur chaque PR (build, tests, lint, gitleaks, doctor). Celle de `harness` génère et teste chaque archi, sur Linux et, pour deux scénarios, sur Windows. Le contrôle exigé sur `main` dépend de tous ces essais : une archi cassée bloque la fusion. Ce refus n'a pas été provoqué exprès.
+- **La protection de `main`** : `harness`, `libs` et les deux templates exigent la PR, la CI verte et le statut `auditor` (`scripts/github-setup.ps1`). Sans revue, GitHub refuse la fusion : constaté sur deux PR.
+- **Release d'une app** : la v0.2.2 de `demo-stack` a publié ses trois images, puis `open-version-pr.ps1`, le dernier pas de `/release`, a ouvert la PR de version dans `homelab`. Le skill a été suivi pas à pas.
+- **Renovate** : une PR de correctifs s'est fusionnée seule ([libs#52](https://github.com/etienneamiche/libs/pull/52)). Ses contrôles avaient dû être lancés à la main ; la [v0.9.1](https://github.com/etienneamiche/harness/releases/tag/v0.9.1) corrige ce défaut.
+- **Le *playground*** est [en ligne](https://etienneamiche.github.io/libs/).
+- **Écarts avec le plan** :
+  - pas de GitVersion, prévu au départ : git-cliff calcule déjà la version depuis les commits, et `/release` la fait valider ;
+  - pas de runners auto-hébergés : le quota gratuit n'a encore bloqué aucun dépôt ;
+  - les actions GitHub ne sont pas suivies par Renovate ; les charts le sont par celui de `homelab`.
+- **Leçon** : un contrôle « déjà fait » se juge à son résultat, pas à son existence. GitHub crée pour les PR de Renovate un passage qu'il ne lance pas.
 
 ---
 
@@ -445,7 +467,7 @@ Le compteur d'étapes de la phase en cours se tient dans `homelab/docs/03-roadma
 - le harness, de type `infra`, est installé, comme dans les autres dépôts. `homelab` est privé et sans protection de branche gratuite : `git-guard` y protège `main`, chaque PR reçoit une revue `auditor`, et **aucun agent ne fusionne** (`merge-pr.ps1` refuse les PR de `homelab`). C'est toi qui fusionnes, à la main ;
 - le **module `infra`** du harness (depuis v0.4.0), installé dans `homelab` par `copier update` : conventions pour Ansible, OpenTofu, les manifestes Kubernetes et SOPS, lint d'Ansible, d'OpenTofu et des manifestes, et la règle `infra-guard`, qui demande l'accord de l'utilisateur, par un code tapé dans le chat, avant une action (`tofu apply`, `ansible-playbook`, `kubectl apply` et `delete`, `helm upgrade`, `argocd app sync`). C'est une garde au mieux, que des détours déclarés contournent (alias, action hors des programmes d'infra par `ssh`, `scp` ou `rsync`).
 
-**Ce que H1 ne livre pas**, parce que `services` le livre : les templates d'application et la CI minimale des apps et de `libs` (phases 5 et 6), la CI complète des apps, GitVersion et les mises à jour automatiques des images et des charts (phase 10), le déploiement d'une app créée par `/start-project` et `services-map` (phase 11). H1 se valide avec deux apps : une app existante, privée, sur le VPN, et l'app de test publique (front, back et base), générée par les templates, puis supprimée : son déploiement, sa base, sa route publique, ses images sur GHCR, son dépôt `demo-stack` et son entrée dans `repos.yaml`.
+**Ce que H1 ne livre pas**, parce que `services` le livre : les templates d'application et la CI minimale des apps et de `libs` (phases 5 et 6), la CI complète des apps et les mises à jour automatiques des images et des charts (phase 10), le déploiement d'une app créée par `/start-project` et `services-map` (phase 11). H1 se valide avec deux apps : une app existante, privée, sur le VPN, et l'app de test publique (front, back et base), générée par les templates, puis supprimée : son déploiement, sa base, sa route publique, ses images sur GHCR, son dépôt `demo-stack` et son entrée dans `repos.yaml`.
 
 ---
 

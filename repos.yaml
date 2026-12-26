@@ -75,3 +75,11 @@ repos:
     theme: app
     archi: { frontend: react, backend: dotnet, postgres: true, auth: none }
     ports: { front: 5210, back: 5211, db: 5212 }
+
+  - name: cockpit
+    kind: app
+    visibility: private
+    status: active
+    theme: tech
+    archi: { frontend: react, backend: dotnet, postgres: false, auth: forward-auth }
+    ports: { front: 5220, back: 5221 }
