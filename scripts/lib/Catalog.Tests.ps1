@@ -69,6 +69,7 @@ job:
   resources:
     requests:
       memory: 32Mi
+
     limits:
       memory: 128Mi
 '@

@@ -80,7 +80,7 @@ function Invoke-Gh([string[]] $Arguments) {
 function Read-Roadmap {
     # Les features de ROADMAP.md, ou de ces versions seulement. Rien à publier est une erreur, qui dit pourquoi.
     param([Parameter(Mandatory)] [string] $Path, [string[]] $Version)
-    $all = @(ConvertFrom-Roadmap -Lines @(Get-Content -LiteralPath $Path))
+    try { $all = @(ConvertFrom-Roadmap -Lines @(Get-Content -LiteralPath $Path)) } catch { throw "$Path : $($_.Exception.Message)" }
     if (-not $all) { throw "$Path n'a aucune feature : une version « ## v0.1 — Nom », puis des lignes « 1. **Titre** »" }
     $known = @($all.Version | Select-Object -Unique)
     $missing = @($Version | Where-Object { $_ -and $_ -notin $known })

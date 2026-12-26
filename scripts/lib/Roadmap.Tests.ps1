@@ -130,6 +130,9 @@ Describe 'Publish-Roadmap (gh factice)' {
         Get-Content -LiteralPath $file -Raw | Should -Not -Match '(?<!\r)\n'
     }
     It 'dit quelles versions existent quand on en demande une absente' {
+        $bad = Join-Path $TestDrive 'mauvaise.md'
+        Set-Content $bad "## ``v0.1`` — Nom`n`n1. Sans gras"
+        { Read-Roadmap -Path $bad } | Should -Throw '*mauvaise.md : ligne 3*'
         { Read-Roadmap -Path $file -Version 'v0.1', 'v0.9' } | Should -Throw '*pour v0.9 (versions trouvées : v0.1, v0.2)'
     }
     It 'refuse une roadmap sans feature (<_>)' -ForEach '# Roadmap', '' {

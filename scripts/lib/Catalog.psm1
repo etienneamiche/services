@@ -80,12 +80,12 @@ function Get-ChartOverhead {
         for ($i = 0; $i -lt $lines.Count; $i++) {
             if ($lines[$i] -notmatch '^(\s*)(?:- )?resources:(.*)$') { continue }
             $indent = $Matches[1].Length
-            # Le bloc : les lignes plus en retrait qui suivent.
-            $block = @($Matches[2]; for ($j = $i + 1; $j -lt $lines.Count -and $lines[$j] -match '^(\s*)\S' -and $Matches[1].Length -gt $indent; $j++) { $lines[$j] }) -join "`n"
+            # Le bloc : les lignes plus en retrait qui suivent. Une ligne vide ne l'arrête pas.
+            $block = @($Matches[2]; for ($j = $i + 1; $j -lt $lines.Count -and ($lines[$j] -notmatch '^(\s*)\S' -or $Matches[1].Length -gt $indent); $j++) { $lines[$j] }) -join "`n"
             # Les ressources réglées par les valeurs de la brique sont comptées avec elles.
             if ($block.Contains(".Values.$name.resources")) { continue }
             foreach ($kind in 'requests', 'limits') {
-                # Une quantité non lue ne vaut jamais zéro.
+                # Une quantité non lue ne vaut jamais zéro. Chaque bloc du chart déclare les deux : une absence est une erreur.
                 if ($block -notmatch "(?ms)^\s*${kind}:\s*\n(?:(?!^\s*(?:requests|limits):).)*?^\s*memory:\s*([^\s{]+)\s*$") { throw "$kind.memory illisible dans templates/$name.yaml, ligne $($i + 1)" }
                 $overhead[$name][$kind] += ConvertTo-Mebibyte $Matches[1] "$kind.memory de templates/$name.yaml"
             }
