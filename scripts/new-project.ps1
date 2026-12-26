@@ -13,10 +13,12 @@
          template-dotnet dans backend/ (avec -Postgres : base locale, migrations et code EF généré).
          Avec un front et un back, chacun reçoit les réponses croisées : le front son client de
          l'API (api: openapi) et le port du back, le back has_frontend ;
-      3. premier commit sur main, branche develop (gitflow) ;
+      3. brouillons de services/drafts/<Name>/, s'il y en a : SPEC.md et INFRA.md copiés dans docs/, ARCHITECTURE.md et
+         ROADMAP.md à la racine (les originaux partent une fois le dépôt poussé) ; puis premier commit sur main, branche develop (gitflow) ;
       4. codegraph init ;
       5. sauf -Local : dépôt GitHub privé, main et develop poussées, develop par défaut, entrée dans
-         repos.yaml (archi, thème s'il y a un front, et ports), labels et Project par github-setup.ps1.
+         repos.yaml (archi, thème s'il y a un front, et ports), labels et Project par github-setup.ps1 ; avec une
+         roadmap, ses milestones et ses issues par publish-roadmap.ps1, dont les numéros sont poussés sur develop.
 
     Ports : le premier bloc libre de 10 ports à partir de 5200 (front +0, back +1, db +2, cadrage §3),
     hors des ports de repos.yaml et de ceux des projets -Local présents sur le disque. Aucun port ne se choisit à la main.
@@ -90,6 +92,7 @@ $ErrorActionPreference = 'Stop'
 # ValidateSet ignore la casse, les templates et repos.yaml non.
 $Auth = $Auth.ToLowerInvariant()
 Import-Module (Join-Path $PSScriptRoot 'lib' 'Services.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'lib' 'Roadmap.psm1') -Force
 
 # -WhatIf ne doit pas s'appliquer au chargement de powershell-yaml : il afficherait ses alias.
 $whatIf = $WhatIfPreference
@@ -273,6 +276,16 @@ if (-not $Local) {
     $global:LASTEXITCODE = 0
 }
 
+# Une roadmap illisible se découvre ici, et non une fois le dépôt créé.
+$drafts = Join-Path $root 'drafts' $Name
+$draftRoadmap = Join-Path $drafts 'ROADMAP.md'
+$draft = $null
+$hasRoadmap = Test-Path -LiteralPath $draftRoadmap -PathType Leaf
+if ($hasRoadmap) {
+    $features = try { @(ConvertFrom-Roadmap -Lines @(Get-Content -LiteralPath $draftRoadmap)) } catch { Stop-NewProject "$draftRoadmap : $($_.Exception.Message)." }
+    if (-not $features) { Stop-NewProject "$draftRoadmap n'a aucune feature : une version « ## v0.1 — Nom », puis des lignes « 1. **Titre** »." }
+}
+
 # --- 2 à 5. Création, étape par étape ----------------------------------------------
 $steps = [ordered]@{
     Init     = 'git init (branche main)'
@@ -280,14 +293,18 @@ $steps = [ordered]@{
     React    = 'template-react dans frontend/ (Copier, dernier tag)'
     Install  = 'pnpm install (frontend/)'
     Dotnet   = "template-dotnet dans backend/ (Copier, dernier tag$(if ($Postgres) { ', avec Postgres' }))"
+    Drafts   = "brouillons de drafts/$Name"
     Commit   = 'premier commit, puis branche develop'
     Index    = 'codegraph init'
     Repo     = "dépôt GitHub privé $owner/$Name"
     Push     = 'push de main et develop, develop par défaut'
     Entry    = 'entrée dans repos.yaml'
     Setup    = 'labels et Project (github-setup.ps1)'
+    Roadmap  = 'issues de la roadmap (publish-roadmap.ps1), numéros poussés sur develop'
 }
 if ($Local) { foreach ($k in 'Repo', 'Push', 'Entry', 'Setup') { $steps.Remove($k) } }
+if (-not (Test-Path -LiteralPath $drafts -PathType Container)) { $steps.Remove('Drafts') }
+if ($Local -or -not $hasRoadmap) { $steps.Remove('Roadmap') }
 if ($archi.Frontend -ne 'react') { foreach ($k in 'React', 'Install') { $steps.Remove($k) } }
 if ($archi.Backend -ne 'dotnet') { $steps.Remove('Dotnet') }
 $modules = ConvertTo-Json -Compress -InputObject @($archi.Modules)
@@ -319,6 +336,13 @@ try {
         $dotnetData = $brickData.dotnet | ForEach-Object { '--data'; $_ }
         Invoke-Step $steps.Dotnet {
             copier copy --quiet --trust --defaults @dotnetData $dotnetSource (Join-Path $path 'backend')
+        }
+    }
+
+    if ($steps.Contains('Drafts')) {
+        Invoke-Step $steps.Drafts {
+            $script:draft = Copy-ProjectDraft -Drafts $drafts -Project $path
+            if ($draft.Other) { Write-Host "Non repris de drafts/$Name : $($draft.Other -join ', ')." -ForegroundColor Yellow }
         }
     }
 
@@ -360,6 +384,16 @@ try {
             gh repo edit "$owner/$Name" --default-branch develop | Out-Null
         }
 
+        # Seulement une fois poussés : Git ignore les brouillons, et ils n'ont pas d'autre copie sûre avant. Un fichier
+        # retenu par un éditeur n'arrête pas la création : tout le reste est à faire.
+        if ($steps.Push -in $done -and $draft) {
+            try {
+                foreach ($file in $draft.Copied) { Remove-Item -LiteralPath (Join-Path $drafts $file) -ErrorAction Stop }
+                if (-not (Get-ChildItem -LiteralPath $drafts -Force)) { Remove-Item -LiteralPath $drafts -ErrorAction Stop }
+            }
+            catch { Write-Host "Brouillons à retirer à la main de $drafts (ils sont dans le dépôt) : $($_.Exception.Message)" -ForegroundColor Yellow }
+        }
+
         Invoke-Step $steps.Entry {
             $file = Join-Path $root 'repos.yaml'
             $text = (Get-Content $file -Raw).TrimEnd("`r", "`n")
@@ -368,6 +402,16 @@ try {
         }
 
         Invoke-Step $steps.Setup { & (Join-Path $PSScriptRoot 'github-setup.ps1') }
+
+        if ($steps.Contains('Roadmap')) {
+            Invoke-Step $steps.Roadmap {
+                & (Join-Path $PSScriptRoot 'publish-roadmap.ps1') -Name $Name
+                if ($LASTEXITCODE -ne 0) { return }
+                git -C $path commit --quiet -m "docs(roadmap): add the issue number of each feature" -- ROADMAP.md
+                if ($LASTEXITCODE -ne 0) { return }
+                git -C $path push --quiet origin develop
+            }
+        }
     }
 }
 catch {
@@ -381,6 +425,7 @@ catch {
     }
     else {
         Write-Host "Le dépôt $owner/$Name existe déjà sur GitHub : une relance serait refusée, finir à la main les étapes restantes." -ForegroundColor Yellow
+        if ($steps.Contains('Roadmap')) { Write-Host "Les issues se reprennent par ./scripts/publish-roadmap.ps1 -Name $Name, une fois l'entrée de repos.yaml écrite ; puis commiter ROADMAP.md." -ForegroundColor Yellow }
     }
     exit 1
 }
