@@ -72,6 +72,11 @@ $script:AcceptedArchis = @(
     [ordered]@{ Name = '.NET + React + BDD'; Frontend = 'react'; Backend = 'dotnet'; Postgres = $true; Modules = @('react', 'dotnet') }
 )
 
+function Get-AcceptedArchi {
+    # Noms des archis acceptées, pour le catalogue (build-catalog.ps1).
+    $script:AcceptedArchis.Name
+}
+
 # Types de dépôt qui reçoivent scripts/launch.ps1 du harness (même condition que son dossier dans le template).
 $script:LaunchKinds = @('app', 'game', 'sandbox', 'libs')
 
@@ -1295,6 +1300,6 @@ function Set-DevSecret {
 }
 
 Export-ModuleMember -Function Get-ServicesRoot, Read-ReposConfig, Update-SessionPath, Get-ToolVersion, Get-UpgradeHint,
-    Test-ProjectName, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Get-LatestTag, Compare-BrickVersion, Get-BrickVersions, Test-CommitSubject, Get-PackageUses, Get-RepoAudit, Open-PackageIssue, Select-SyncTarget, Test-SyncFailed, Get-TemplateSync, Invoke-TemplateUpdate, Invoke-RepoSync, Resolve-AddTarget, Get-AddPlan, Update-RepoEntryText, Get-ProjectChanges, Get-HarnessDrift, Resolve-ManifestConflict, Assert-NoConflict, Invoke-CopierUpdate, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
+    Test-ProjectName, Get-AcceptedArchi, Resolve-ProjectArchi, Get-BrickData, Read-CopierAnswers, Get-ProjectBricks, Resolve-ProjectState, Get-UpdatePlan, Get-UpdateRefusal, Get-LatestTag, Compare-BrickVersion, Get-BrickVersions, Test-CommitSubject, Get-PackageUses, Get-RepoAudit, Open-PackageIssue, Select-SyncTarget, Test-SyncFailed, Get-TemplateSync, Invoke-TemplateUpdate, Invoke-RepoSync, Resolve-AddTarget, Get-AddPlan, Update-RepoEntryText, Get-ProjectChanges, Get-HarnessDrift, Resolve-ManifestConflict, Assert-NoConflict, Invoke-CopierUpdate, Format-RepoEntry, Resolve-LaunchScript, Get-LibPackage,
     New-DevSecretValue, Get-DevSecretKeys, Get-DevSecretEntries, Read-DevSecretValue, Assert-DevSecretTarget, Set-DevSecret,
     Get-DeclaredFrontPort, Get-DeclaredBackPort, Get-DeclaredDbPort, Get-PortUsage, Get-NextPortBlock, Get-ProjectPorts, Test-PortRegistry
