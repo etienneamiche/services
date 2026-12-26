@@ -41,9 +41,8 @@ if (-not (Test-Path -LiteralPath $file)) { Write-Host "$file absent." -Foregroun
 $slug = "$($config.owner)/$Name"
 
 # Une erreur de format se corrige dans le fichier : elle s'annonce avant toute création, sans conseiller de relancer.
-try { $features = @(ConvertFrom-Roadmap -Lines @(Get-Content -LiteralPath $file) | Where-Object { -not $Version -or $_.Version -in $Version }) }
-catch { Write-Host "$file : $($_.Exception.Message)." -ForegroundColor Red; exit 1 }
-if (-not $features) { Write-Host "$file : aucune feature à publier. Une version « ## v0.1 — Nom », puis des lignes « 1. **Titre** »." -ForegroundColor Red; exit 1 }
+try { $features = @(Read-Roadmap -Path $file -Version $Version) }
+catch { Write-Host "$($_.Exception.Message)." -ForegroundColor Red; exit 1 }
 
 if (-not $PSCmdlet.ShouldProcess($slug, 'créer les milestones et les issues de ROADMAP.md')) {
     $features | Format-Table Version, Issue, Title -AutoSize | Out-Host
@@ -54,7 +53,7 @@ $board = Join-Path $repo.fullPath '.harness' 'tools' 'board.ps1'
 $noCard = [System.Collections.Generic.List[int]]::new()
 try {
     # Out-Host au fil de l'eau : en cas d'arrêt, on voit ce qui est déjà créé.
-    Publish-Roadmap -Path $file -Repo $slug -Version $Version -OnCreated {
+    Publish-Roadmap -Path $file -Repo $slug -Item $features -OnCreated {
         param($number)
         if (Test-Path -LiteralPath $board) { pwsh -NoProfile -File $board -Issue $number -Status 'Idée' -Repo $slug *> $null; if ($LASTEXITCODE -eq 0) { return } }
         $noCard.Add($number)
