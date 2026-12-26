@@ -1,0 +1,136 @@
+#Requires -Version 7.4
+# Roadmap d'un projet (cadrage §9) : ses versions et ses features, lues dans ROADMAP.md, publiées en milestones et en issues.
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+function ConvertTo-PlainText([string] $Text) {
+    # Sans la mise en forme du Markdown ; l'étoile d'un chemin (`/api/*`) reste.
+    ($Text -replace '(?<![\w/*])\*(?=\S)([^*]*[^*\s/])\*(?![\w*])', '$1' -replace '`', '').Trim()
+}
+
+function ConvertFrom-Roadmap {
+    # Features d'une roadmap, dans l'ordre. Une version est un titre « ## v0.1 — Nom », suivi de son objectif ; une feature,
+    # une ligne numérotée « 3. **Titre** » et les lignes en retrait qui la suivent. « (#12) » après le titre : déjà publiée.
+    # Le reste (horizon, notes) est ignoré.
+    param([Parameter(Mandatory)] [AllowEmptyString()] [AllowEmptyCollection()] [string[]] $Lines)
+    $version = $goal = $name = $item = $null
+    $items = [System.Collections.Generic.List[object]]::new()
+    for ($i = 0; $i -lt $Lines.Count; $i++) {
+        $line = $Lines[$i]
+        if ($line -match '^#{1,2}\s') {
+            $item = $version = $goal = $null
+            if ($line -match '^##\s+`?(v\d+(?:\.\d+)*)`?\s*(?:[—–:-]\s*(.+?))?\s*$') { $version = $Matches[1]; $name = "$($Matches[2])" }
+            continue
+        }
+        if (-not $version) { continue }
+        if ($line -match '^\d+\.\s+\*\*(?<title>.+?)\*\*(?:\s*\(#(?<issue>\d+)\))?(?<rest>.*)$') {
+            $item = [pscustomobject]@{
+                Version = $version; VersionName = $name; Goal = $goal; Line = $i
+                Title = ConvertTo-PlainText $Matches.title; Issue = $Matches['issue'] ? [int] $Matches['issue'] : $null
+                Details = [System.Collections.Generic.List[string]]::new()
+            }
+            $rest = $Matches.rest -replace '^\s*[—–:-]?\s*', ''
+            if ($rest) { $item.Details.Add($rest) }
+            $items.Add($item)
+        }
+        elseif ($item -and $line -match '^\s+\S') { $item.Details.Add($line) }
+        elseif (-not $line.Trim()) { continue }
+        else {
+            # Du texte au bord : l'objectif de la version avant sa première feature, sinon la fin de la feature.
+            if (-not $item -and $line -notmatch '^(-{3,}|\d+\.)') { $goal = "$goal $($line.Trim(' ', '*'))".Trim() }
+            $item = $null
+        }
+    }
+    $items
+}
+
+function Format-RoadmapIssue {
+    # Corps de l'issue d'une feature, sur le modèle feature. Les critères définitifs viennent de /spec.
+    param([Parameter(Mandatory)] $Item)
+    $indent = ($Item.Details | Where-Object { $_ -match '^\s+\S' } | ForEach-Object { $_.Length - $_.TrimStart().Length } | Measure-Object -Minimum).Minimum
+    @(
+        '## Besoin', ''
+        if ($Item.Details) { $Item.Details | ForEach-Object { $_ -match '^\s+\S' ? $_.Substring($indent) : $_ } } else { $Item.Title }
+        '', '## Critères d''acceptation', '', '- [ ] À préciser par `/spec`.', ''
+        '## Notes', ''
+        "Feature de la version $($Item.Version)$(if ($Item.VersionName) { " ($(ConvertTo-PlainText $Item.VersionName))" }) de ``ROADMAP.md``.$(if ($Item.Goal) { " $($Item.Goal)" })"
+    ) -join "`n"
+}
+
+function Set-RoadmapIssue {
+    # Écrit « (#n) » après le titre de la feature, sans toucher au reste de la ligne.
+    param([Parameter(Mandatory)] [string] $Path, [Parameter(Mandatory)] $Item, [Parameter(Mandatory)] [int] $Issue)
+    $text = Get-Content -LiteralPath $Path -Raw
+    $newline = $text.Contains("`r`n") ? "`r`n" : "`n"
+    $lines = $text -split '\r?\n'
+    $lines[$Item.Line] = $lines[$Item.Line] -replace '^(\d+\.\s+\*\*.+?\*\*)', "`$1 (#$Issue)"
+    Set-Content -LiteralPath $Path -Value ($lines -join $newline) -NoNewline -Encoding utf8NoBOM
+}
+
+function Invoke-Gh([string[]] $Arguments) {
+    # La sortie d'erreur de gh va dans le message : une création ratée doit dire pourquoi.
+    $out = gh @Arguments 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "gh $($Arguments[0..1] -join ' ') : $(($out | Out-String).Trim())" }
+    $out | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }
+}
+
+function Publish-Roadmap {
+    # Crée les milestones et les issues qui manquent, et écrit chaque numéro dès qu'il est connu : relancée après un échec, la
+    # fonction reprend où elle s'est arrêtée. Une issue créée sans que son numéro ait pu être écrit se retrouve par son titre
+    # et son milestone. Renvoie une ligne par feature.
+    param(
+        [Parameter(Mandatory)] [string] $Path,
+        [Parameter(Mandatory)] [string] $Repo,
+        # Seulement ces versions (v0.1…). Par défaut, toutes celles de la roadmap.
+        [string[]] $Version,
+        # Appelée avec le numéro de chaque issue créée : la carte du Project.
+        [scriptblock] $OnCreated = {}
+    )
+    $items = @(ConvertFrom-Roadmap -Lines (Get-Content -LiteralPath $Path) | Where-Object { -not $Version -or $_.Version -in $Version })
+    if (-not $items) { throw "aucune feature à publier dans $Path : une version « ## v0.1 — Nom », puis des lignes « 1. **Titre** »." }
+    $milestones = @(Invoke-Gh 'api', '--paginate', "repos/$Repo/milestones?state=all&per_page=100", '--jq', '.[].title')
+    $todo = @($items | Where-Object { -not $_.Issue })
+    $existing = @(if ($todo) { Invoke-Gh 'issue', 'list', '-R', $Repo, '--state', 'all', '--limit', '1000', '--json', 'number,title,milestone' | Out-String | ConvertFrom-Json })
+    foreach ($item in $items) {
+        if ($item.Issue) { [pscustomobject]@{ Version = $item.Version; Issue = $item.Issue; Titre = $item.Title; Etat = 'déjà publiée' }; continue }
+        if ($item.Version -notin $milestones) {
+            Invoke-Gh 'api', "repos/$Repo/milestones", '-f', "title=$($item.Version)", '-f', "description=$($item.VersionName)", '--silent' | Out-Null
+            $milestones += $item.Version
+        }
+        $found = $existing | Where-Object { $_.title -ceq $item.Title -and $_.milestone -and $_.milestone.title -eq $item.Version } | Select-Object -First 1
+        $state = 'retrouvée'
+        $number = if ($found) { [int] $found.number } else {
+            $state = 'créée'
+            $body = New-TemporaryFile
+            try {
+                Set-Content -LiteralPath $body -Value (Format-RoadmapIssue $item) -Encoding utf8NoBOM
+                $url = Invoke-Gh 'issue', 'create', '-R', $Repo, '--title', $item.Title, '--body-file', $body.FullName, '--label', 'feature', '--milestone', $item.Version | Select-Object -Last 1
+            }
+            finally { Remove-Item -LiteralPath $body }
+            if ($url -notmatch '/issues/(\d+)$') { throw "numéro de l'issue « $($item.Title) » illisible : $url" }
+            [int] $Matches[1]
+        }
+        Set-RoadmapIssue -Path $Path -Item $item -Issue $number
+        & $OnCreated $number
+        [pscustomobject]@{ Version = $item.Version; Issue = $number; Titre = $item.Title; Etat = $state }
+    }
+}
+
+function Move-ProjectDraft {
+    # Déplace les brouillons d'un projet à leur place dans son dépôt. Renvoie les fichiers déplacés et ceux laissés sur place.
+    param([Parameter(Mandatory)] [string] $Drafts, [Parameter(Mandatory)] [string] $Project)
+    $places = [ordered]@{ 'SPEC.md' = 'docs/SPEC.md'; 'INFRA.md' = 'docs/INFRA.md'; 'ARCHITECTURE.md' = 'ARCHITECTURE.md'; 'ROADMAP.md' = 'ROADMAP.md' }
+    $moved = foreach ($name in $places.Keys) {
+        $from = Join-Path $Drafts $name
+        if (-not (Test-Path -LiteralPath $from -PathType Leaf)) { continue }
+        $to = Join-Path $Project $places[$name]
+        New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
+        # -Force : le harness pose un ARCHITECTURE.md à compléter, que le brouillon remplace.
+        Move-Item -LiteralPath $from -Destination $to -Force
+        $places[$name]
+    }
+    [pscustomobject]@{ Moved = @($moved); Left = @(Get-ChildItem -LiteralPath $Drafts -Force | ForEach-Object Name) }
+}
+
+Export-ModuleMember -Function ConvertFrom-Roadmap, Format-RoadmapIssue, Set-RoadmapIssue, Publish-Roadmap, Move-ProjectDraft

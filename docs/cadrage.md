@@ -354,8 +354,8 @@ Le projet est **défini avant d'être créé**. Les brouillons vivent dans `serv
 | 2. Choix de l'architecture | `architect`, à partir du catalogue | **2 ou 3 propositions** (templates, options, libs, thème), avec leurs compromis et une recommandation → `ARCHITECTURE.md`. Si aucun template ne couvre le besoin : **`/evolve`** (§16) avant d'aller plus loin |
 | 3. Roadmap | `architect`, puis ta validation | `ROADMAP.md` découpé en versions (v0, v1…), chacune en features de la taille d'une PR |
 | 4. Définition de l'infra | `architect`, à partir du catalogue, puis ta validation | **Propositions** : cluster (selon `rules.md`), exposition, mode d'auth, base, stockage, sauvegardes, *requests*/*limits*, secrets nécessaires, **impact sur le budget RAM** du cluster → `docs/INFRA.md` |
-| 5. Socle | `new-project.ps1` | Dépôt GitHub, branches `main`/`develop`, templates selon l'archi retenue, `codegraph init`, labels, ajout au Project, entrée dans `repos.yaml`, brouillons déplacés dans `docs/` |
-| 6. Issues | `git-ops` (haiku) | Une issue par feature, un milestone par version, ajout au Project, **liens `#n` réécrits dans `ROADMAP.md`** |
+| 5. Socle | `new-project.ps1` | Dépôt GitHub, branches `main`/`develop`, templates selon l'archi retenue, `codegraph init`, labels, ajout au Project, entrée dans `repos.yaml`, brouillons déplacés dans le dépôt : `SPEC.md` et `INFRA.md` dans `docs/`, `ARCHITECTURE.md` et `ROADMAP.md` à la racine |
+| 6. Issues | `publish-roadmap.ps1`, lancé par `new-project.ps1` | Une issue par feature, un milestone par version, ajout au Project en « Idée », **`(#n)` écrit dans `ROADMAP.md`** |
 | 7. PR infra | `git-ops` | Dans `homelab`, tout ce que décrit `INFRA.md` : `config.yaml` de l'app, accès et groupes dans Authelia, numéro et origine de la base, secrets SOPS à remplir, et la ligne de l'app dans le tableau « Apps » de `docs/adressage.md` (§3) |
 | 8. v0 | CI + toi | Squelette tagué `v0.1.0`, image sur GHCR, PR de version dans `homelab`. **Tu fusionnes, ArgoCD déploie** |
 
@@ -487,6 +487,7 @@ Objectif : mettre aux normes un site développé à côté, **sans tout refaire*
 | `pull-all.ps1` | Clone les dépôts manquants et fait un `pull --ff-only` partout. Signale les dépôts modifiés ou en avance |
 | `github-setup.ps1` | Idempotent. Pose les labels communs sur chaque dépôt actif et le ruleset de `main` sur `harness`, les templates et `libs`, et crée le GitHub Project unique avec ses colonnes (§7) |
 | `new-project.ps1` | Étape 5 de `/start-project` (le socle, §9). Refuse une archi absente de la liste (§3). Attribue le bloc de ports suivant (§3). Lance aussi **`codegraph init`** |
+| `publish-roadmap.ps1` | Étape 6 de `/start-project` : un milestone par version de `ROADMAP.md` (« ## v0.1 — Nom »), une issue par ligne « 1. **Titre** », et son numéro écrit après le titre. Se relance sans doublon, pour les versions ajoutées ensuite (`-Version`) |
 | `launch.ps1 <app>` | Délègue au `scripts/launch.ps1` de l'app : Postgres (Docker), `dotnet watch`, `uv run`, `vite`. Avec auth, l'API connecte un utilisateur fictif en local |
 | `harness-doctor.ps1` | Diagnostic complet du poste, de la racine (ports locaux compris) et de chaque dépôt, avec autotests des hooks (§18) |
 | `build-catalog.ps1` | Régénère le catalogue de l'architecte (§5) |
