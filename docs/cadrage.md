@@ -22,14 +22,14 @@ Un seul point d'entrée, `services/`, pour **démarrer, intégrer, développer, 
 |---|---|---|---|
 | `services` | Public | Dépôt racine : harness racine, scripts transverses, `repos.yaml`, ce document. **Aucun détail d'infra** : le harness racine pointe vers `homelab/docs/` | — |
 | `homelab` | **Privé** | Infra as code (Ansible, OpenTofu, clusters, chart générique, secrets SOPS) et **doc homelab** (`docs/`, reprise de `homelab-doc/`) | — |
-| `services-map` | **Privé** | Le portail sur le cluster : page d'infra et liste des services (§12). Remplace `homelab-schema` et Homepage (catalogue n° 4) | GitVersion |
+| `services-map` | **Privé** | Le portail sur le cluster : page d'infra et liste des services (§12). Remplace `homelab-schema` et Homepage (catalogue n° 4) | Tags `vX.Y.Z` par `/release` (gitflow) |
 | `harness` | Public | Template Copier du harness : un cœur commun et des modules par techno. Porte aussi les workflows réutilisables et la configuration commune de Renovate | Tags semver sur `main` |
 | `template-react` · `template-dotnet` · `template-python` | Public | Templates Copier des briques de code | Tags semver sur `main` |
 | `template-game-multi` | Public | Template Copier d'un jeu multijoueur : serveur .NET SignalR (lobby, salles, état côté serveur) + client React (boucle de jeu, canvas) + contrats de messages partagés | Tags semver sur `main` |
 | `libs` | Public | **Monorepo** des bibliothèques communes, publiées sur **nuget.org, npmjs et PyPI**. Contient aussi les thèmes et le *playground* de thèmes (§11) | Un tag par paquet sur `main` |
-| `feedback` | Public | Service central de signalement de bugs et de demandes de features (§10) | GitVersion |
+| `feedback` | Public | Service central de signalement de bugs et de demandes de features (§10) | Tags `vX.Y.Z` par `/release` (gitflow) |
 | `project-ideas` | **Privé** | Les idées de projets : une liste centrale avec un statut, et une page par idée quand elle mûrit (§9 bis) | — (`main` seul) |
-| `<app>` | **Privé** | **Une app = un dépôt monorepo** : front, back (s'il y en a un), `deploy/` et docs dans le même dépôt (§3) | GitVersion (gitflow) |
+| `<app>` | **Privé** | **Une app = un dépôt monorepo** : front, back (s'il y en a un), `deploy/` et docs dans le même dépôt (§3) | Tags `vX.Y.Z` par `/release` (gitflow) ; git-cliff calcule la version depuis les commits |
 
 **Règle : une app = un monorepo.** Le front, le back, la config de déploiement et la doc d'une app vivent ensemble, avec **une seule version** pour l'ensemble (doc 07 §5). On ne crée jamais un dépôt par couche (`factures-front`, `factures-api`…).
 
@@ -127,7 +127,7 @@ Copier ne compose pas plusieurs templates de lui-même. C'est `new-project.ps1` 
 - **Les ports locaux viennent d'un registre**, la clé `ports` de chaque app dans `repos.yaml`. Chaque app reçoit un bloc de 10 ports à partir de 5200 : `front` au premier, `back` au deuxième, `db` (le Postgres de Docker) au troisième, le reste en réserve. `new-project.ps1` prend le premier bloc libre, en comptant les projets `-Local` présents sur le disque, et passe ses ports aux templates. Ni l'utilisateur ni un agent ne choisissent un port. Le doctor racine signale un port pris deux fois, un bloc mal formé, ou un front, un back ou une base qui ne démarre pas sur son port. Les domaines et l'exposition d'une app déployée sont dans le dépôt privé `homelab` (tableau « Apps » de `docs/adressage.md`) ; la page d'état locale réunit les deux.
 - **Un projet se met à jour par `update-project.ps1`** : `copier update` du harness, puis de chaque brique, au dernier tag, avec les réponses de liaison repassées depuis `archi`, `theme` et `ports` de `repos.yaml`. Le harness passe en premier, car son `copier update` refuse un dépôt dont un dossier a changé. Les changements restent non commités, pour la relecture et la PR de l'app. Limite : l'ancien rendu de la fusion de Copier ne lit que le fichier de réponses. Une brique créée avant v0.4.0 de son template n'y a pas ses réponses de liaison, et sa fusion partirait de leurs valeurs par défaut. Le script refuse donc tout le projet dès qu'une brique a une réponse de liaison non enregistrée ; le README de chaque template dit comment les insérer à la main avant la première mise à jour.
 - **Une brique s'ajoute après coup** : `new-project.ps1 -Name <app> -Add react|dotnet [-Postgres] [-Google]` met à jour les `modules` du harness et les réponses de liaison de la brique présente (`copier update --data`, même version), applique le nouveau template dans son dossier, au port de son bloc, régénère le client de l'API quand le projet a un front et un back, et met à jour le bloc `archi` et les `ports` de `repos.yaml`. Passer de « .NET seul » à « .NET + React » ne crée pas de nouveau projet. Les briques présentes doivent être à leur dernier tag (`update-project.ps1` d'abord), et rien n'est commité. Un front ajouté reprend l'auth du back ; un back ajouté n'en a pas. Ajouter la seule base à un back existant est refusé : `Program.cs` et `appsettings*.json`, que l'app modifie, ne sont jamais réécrits par une mise à jour de `template-dotnet`.
-- **Chaque archi de la liste est testée** : générée, lancée, et validée par le doctor (critères des phases 5, 6 et 13 ; « Python + React » à sa sortie de réserve, voir la roadmap ; puis la CI de `harness` en phase 10).
+- **Chaque archi de la liste est testée** : générée, lancée, et validée par le doctor (critères des phases 5, 6 et 13 ; « Python + React » à sa sortie de réserve, voir la roadmap ; puis par la CI de `harness`, à chaque PR).
 
 ---
 
@@ -322,14 +322,14 @@ Nos hooks cohabitent sans erreur avec le hook global de codegraph et ceux de pon
 ## 8. Mises à jour
 
 ### 8.1 Dépendances
-**Renovate** met à jour les paquets **npm et NuGet** de `libs`, des templates et des apps, **chaque lundi**. Il tourne dans les GitHub Actions de chaque dépôt (`packages.yml`, posé par le harness), avec le `GITHUB_TOKEN` du workflow : aucun jeton stocké, aucun service tiers n'a accès au dépôt. Il se lance aussi à la main.
-- **Une PR pour les versions mineures et les correctifs, une par version majeure.** Ces PR n'ont pas d'issue : leur message de fusion porte le numéro de la PR.
+**Renovate** met à jour les paquets **npm et NuGet** et les **images de base** (`Dockerfile`, compose) de `libs`, des templates et des apps, **chaque lundi**. Il tourne dans les GitHub Actions de chaque dépôt (`packages.yml`, posé par le harness), avec le `GITHUB_TOKEN` du workflow : aucun jeton stocké, aucun service tiers n'a accès au dépôt. Il se lance aussi à la main.
+- **Trois sortes de PR** : une pour les correctifs et les dépendances de dev, une pour les autres versions mineures, une par version majeure. Ces PR n'ont pas d'issue : leur message de fusion porte le numéro de la PR.
 - **Un délai de trois jours** après la parution d'une version, sauf pour les paquets de `libs`.
 - **Les contrôles du dépôt tournent sur chaque PR** (`checks.yml`), et leur résultat s'affiche dessus, au statut `checks`.
-- **Aucune fusion automatique** : chaque PR passe par la revue `auditor` et ta validation.
+- **La PR des correctifs et des dépendances de dev se fusionne seule** quand ses contrôles sont verts, sans revue. Les autres passent par la revue `auditor`.
 - **Un réglage par dépôt, à faire à la main** : « Allow GitHub Actions to create and approve pull requests », dans ses réglages Actions. Sans lui, le workflow échoue dès qu'il a une PR à ouvrir.
 
-Les images de base, les actions GitHub, les charts et la fusion automatique des correctifs arrivent en phase 10. D'ici là, la version du migrateur commun se monte à la main dans chaque app (`backend/compose.yaml` et `backend/Dockerfile.migrations`).
+`homelab` a son propre Renovate, qui suit les charts, les images et les versions du cluster, sans jamais fusionner. Les actions GitHub ne sont pas suivies : elles sont épinglées dans les workflows du harness, et se montent à la main.
 
 ### 8.2 Un correctif à répercuter sur tous les projets
 - **Le bug est dans `libs`** : correctif, puis publication. Renovate ouvre la PR dans chaque projet qui l'utilise, au passage du lundi ou à la demande.
