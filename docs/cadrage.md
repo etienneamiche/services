@@ -51,6 +51,10 @@ Les autres dépôts sont clonés **à l'intérieur** de `services/`, et un `.git
 !/STARTUP.md
 !/AGENTS.md
 !/CLAUDE.md
+!/ARCHITECTURE.md
+!/.copier-answers.harness.yml
+!/.gitleaks.toml
+!/.github/
 !/.claude/
 !/.harness/
 !/scripts/

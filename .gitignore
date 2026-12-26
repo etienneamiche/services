@@ -7,6 +7,10 @@
 !/STARTUP.md
 !/AGENTS.md
 !/CLAUDE.md
+!/ARCHITECTURE.md
+!/.copier-answers.harness.yml
+!/.gitleaks.toml
+!/.github/
 !/.claude/
 !/.harness/
 !/scripts/
