@@ -57,6 +57,10 @@ Describe 'ConvertFrom-Roadmap' {
     It 'retire la mise en forme d''un titre, pas l''étoile d''un chemin' {
         (ConvertFrom-Roadmap -Lines '## v1', '1. **API *Agents* (`/api/external/*`, `/api/mcp/*`)**').Title | Should -Be 'API Agents (/api/external/*, /api/mcp/*)'
     }
+    It 'refuse une feature sans gras plutôt que de l''oublier' {
+        { ConvertFrom-Roadmap -Lines '## v0.1', '1. **Une**', '2. Deux' } | Should -Throw '*ligne 3*2. Deux*'
+    }
+    It 'ne rend rien pour un fichier vide' { ConvertFrom-Roadmap -Lines @() | Should -BeNullOrEmpty }
     It 'ne rend rien pour un fichier sans version' { ConvertFrom-Roadmap -Lines '# Roadmap', '', '- à faire' | Should -BeNullOrEmpty }
 }
 
@@ -125,21 +129,22 @@ Describe 'Publish-Roadmap (gh factice)' {
         Publish-Roadmap -Path $file -Repo 'o/wiki' | Out-Null
         Get-Content -LiteralPath $file -Raw | Should -Not -Match '(?<!\r)\n'
     }
-    It 'refuse une roadmap sans feature' {
-        Set-Content -LiteralPath $file -Value '# Roadmap'
+    It 'refuse une roadmap sans feature (<_>)' -ForEach '# Roadmap', '' {
+        Set-Content -LiteralPath $file -Value $_ -NoNewline
         { Publish-Roadmap -Path $file -Repo 'o/wiki' } | Should -Throw '*aucune feature*'
     }
 }
 
-Describe 'Move-ProjectDraft' {
-    It 'range chaque brouillon, remplace l''ARCHITECTURE.md du harness et laisse le reste' {
+Describe 'Copy-ProjectDraft' {
+    It 'range chaque brouillon, remplace l''ARCHITECTURE.md du harness et garde les originaux' {
         $drafts, $project = (Join-Path $TestDrive 'drafts'), (Join-Path $TestDrive 'project')
         New-Item -ItemType Directory -Force $drafts, $project | Out-Null
         foreach ($name in 'SPEC.md', 'INFRA.md', 'ARCHITECTURE.md', 'ROADMAP.md', 'notes.txt') { Set-Content (Join-Path $drafts $name) "draft $name" }
         Set-Content (Join-Path $project 'ARCHITECTURE.md') 'à compléter'
-        $result = Move-ProjectDraft -Drafts $drafts -Project $project
-        $result.Moved | Should -Be 'docs/SPEC.md', 'docs/INFRA.md', 'ARCHITECTURE.md', 'ROADMAP.md'
-        $result.Left | Should -Be 'notes.txt'
+        $result = Copy-ProjectDraft -Drafts $drafts -Project $project
+        $result.Copied | Should -Be 'SPEC.md', 'INFRA.md', 'ARCHITECTURE.md', 'ROADMAP.md'
+        $result.Other | Should -Be 'notes.txt'
+        Get-ChildItem $drafts | Should -HaveCount 5
         Get-Content (Join-Path $project 'ARCHITECTURE.md') | Should -Be 'draft ARCHITECTURE.md'
         Get-Content (Join-Path $project 'docs' 'INFRA.md') | Should -Be 'draft INFRA.md'
     }

@@ -12,7 +12,7 @@ function ConvertTo-PlainText([string] $Text) {
 function ConvertFrom-Roadmap {
     # Features d'une roadmap, dans l'ordre. Une version est un titre « ## v0.1 — Nom », suivi de son objectif ; une feature,
     # une ligne numérotée « 3. **Titre** » et les lignes en retrait qui la suivent. « (#12) » après le titre : déjà publiée.
-    # Le reste (horizon, notes) est ignoré.
+    # Le reste (horizon, notes) est ignoré ; une ligne numérotée sans gras, dans une version, est une erreur.
     param([Parameter(Mandatory)] [AllowEmptyString()] [AllowEmptyCollection()] [string[]] $Lines)
     $version = $goal = $name = $item = $null
     $items = [System.Collections.Generic.List[object]]::new()
@@ -34,11 +34,13 @@ function ConvertFrom-Roadmap {
             if ($rest) { $item.Details.Add($rest) }
             $items.Add($item)
         }
+        # Ignorée, elle manquerait aux issues sans que personne ne le voie.
+        elseif ($line -match '^\d+[.)]\s') { throw "ligne $($i + 1) de la roadmap : une feature s'écrit « 1. **Titre** », et non « $line »" }
         elseif ($item -and $line -match '^\s+\S') { $item.Details.Add($line) }
         elseif (-not $line.Trim()) { continue }
         else {
             # Du texte au bord : l'objectif de la version avant sa première feature, sinon la fin de la feature.
-            if (-not $item -and $line -notmatch '^(-{3,}|\d+\.)') { $goal = "$goal $($line.Trim(' ', '*'))".Trim() }
+            if (-not $item -and $line -notmatch '^-{3,}') { $goal = "$goal $($line.Trim(' ', '*'))".Trim() }
             $item = $null
         }
     }
@@ -87,7 +89,7 @@ function Publish-Roadmap {
         # Appelée avec le numéro de chaque issue créée : la carte du Project.
         [scriptblock] $OnCreated = {}
     )
-    $items = @(ConvertFrom-Roadmap -Lines (Get-Content -LiteralPath $Path) | Where-Object { -not $Version -or $_.Version -in $Version })
+    $items = @(ConvertFrom-Roadmap -Lines @(Get-Content -LiteralPath $Path) | Where-Object { -not $Version -or $_.Version -in $Version })
     if (-not $items) { throw "aucune feature à publier dans $Path : une version « ## v0.1 — Nom », puis des lignes « 1. **Titre** »." }
     $milestones = @(Invoke-Gh 'api', '--paginate', "repos/$Repo/milestones?state=all&per_page=100", '--jq', '.[].title')
     $todo = @($items | Where-Object { -not $_.Issue })
@@ -95,7 +97,7 @@ function Publish-Roadmap {
     foreach ($item in $items) {
         if ($item.Issue) { [pscustomobject]@{ Version = $item.Version; Issue = $item.Issue; Titre = $item.Title; Etat = 'déjà publiée' }; continue }
         if ($item.Version -notin $milestones) {
-            Invoke-Gh 'api', "repos/$Repo/milestones", '-f', "title=$($item.Version)", '-f', "description=$($item.VersionName)", '--silent' | Out-Null
+            Invoke-Gh 'api', "repos/$Repo/milestones", '-f', "title=$($item.Version)", '-f', "description=$(ConvertTo-PlainText $item.VersionName)", '--silent' | Out-Null
             $milestones += $item.Version
         }
         $found = $existing | Where-Object { $_.title -ceq $item.Title -and $_.milestone -and $_.milestone.title -eq $item.Version } | Select-Object -First 1
@@ -117,20 +119,21 @@ function Publish-Roadmap {
     }
 }
 
-function Move-ProjectDraft {
-    # Déplace les brouillons d'un projet à leur place dans son dépôt. Renvoie les fichiers déplacés et ceux laissés sur place.
+function Copy-ProjectDraft {
+    # Copie les brouillons d'un projet à leur place dans son dépôt. Les originaux ne sont pas versionnés : c'est à l'appelant
+    # de les retirer, une fois les copies poussées. Renvoie les brouillons copiés, et les autres fichiers du dossier.
     param([Parameter(Mandatory)] [string] $Drafts, [Parameter(Mandatory)] [string] $Project)
     $places = [ordered]@{ 'SPEC.md' = 'docs/SPEC.md'; 'INFRA.md' = 'docs/INFRA.md'; 'ARCHITECTURE.md' = 'ARCHITECTURE.md'; 'ROADMAP.md' = 'ROADMAP.md' }
-    $moved = foreach ($name in $places.Keys) {
+    $copied = foreach ($name in $places.Keys) {
         $from = Join-Path $Drafts $name
         if (-not (Test-Path -LiteralPath $from -PathType Leaf)) { continue }
         $to = Join-Path $Project $places[$name]
         New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
         # -Force : le harness pose un ARCHITECTURE.md à compléter, que le brouillon remplace.
-        Move-Item -LiteralPath $from -Destination $to -Force
-        $places[$name]
+        Copy-Item -LiteralPath $from -Destination $to -Force
+        $name
     }
-    [pscustomobject]@{ Moved = @($moved); Left = @(Get-ChildItem -LiteralPath $Drafts -Force | ForEach-Object Name) }
+    [pscustomobject]@{ Copied = @($copied); Other = @(Get-ChildItem -LiteralPath $Drafts -Force | Where-Object { $_.Name -notin $copied } | ForEach-Object Name) }
 }
 
-Export-ModuleMember -Function ConvertFrom-Roadmap, Format-RoadmapIssue, Set-RoadmapIssue, Publish-Roadmap, Move-ProjectDraft
+Export-ModuleMember -Function ConvertFrom-Roadmap, Format-RoadmapIssue, Set-RoadmapIssue, Publish-Roadmap, Copy-ProjectDraft

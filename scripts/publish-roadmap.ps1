@@ -41,7 +41,7 @@ if (-not (Test-Path -LiteralPath $file)) { Write-Host "$file absent." -Foregroun
 $slug = "$($config.owner)/$Name"
 
 if (-not $PSCmdlet.ShouldProcess($slug, 'créer les milestones et les issues de ROADMAP.md')) {
-    ConvertFrom-Roadmap -Lines (Get-Content -LiteralPath $file) | Where-Object { -not $Version -or $_.Version -in $Version } |
+    ConvertFrom-Roadmap -Lines @(Get-Content -LiteralPath $file) | Where-Object { -not $Version -or $_.Version -in $Version } |
         Format-Table Version, Issue, Title -AutoSize | Out-Host
     exit 0
 }
@@ -61,6 +61,10 @@ catch {
     Write-Host 'Relancer la même commande reprend où elle s''est arrêtée.' -ForegroundColor Yellow
     exit 1
 }
-if ($noCard.Count) { Write-Host "Sans carte dans le Project : $(($noCard | ForEach-Object { "#$_" }) -join ', ')." -ForegroundColor Yellow }
+if ($noCard.Count) {
+    # Une relance ne les reprend pas : elle ramènerait en « Idée » les cartes déjà avancées.
+    Write-Host 'Sans carte dans le Project. À placer, depuis le dépôt du projet :' -ForegroundColor Yellow
+    foreach ($n in $noCard) { Write-Host "  pwsh -NoProfile -File .harness/tools/board.ps1 -Issue $n -Status 'Idée' -Repo $slug" -ForegroundColor Yellow }
+}
 Write-Host 'ROADMAP.md porte les numéros : à commiter dans le projet.'
 exit 0

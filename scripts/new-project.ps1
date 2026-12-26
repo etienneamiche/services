@@ -13,8 +13,8 @@
          template-dotnet dans backend/ (avec -Postgres : base locale, migrations et code EF généré).
          Avec un front et un back, chacun reçoit les réponses croisées : le front son client de
          l'API (api: openapi) et le port du back, le back has_frontend ;
-      3. brouillons de services/drafts/<Name>/, s'il y en a : SPEC.md et INFRA.md déplacés dans docs/, ARCHITECTURE.md et
-         ROADMAP.md à la racine ; puis premier commit sur main, branche develop (gitflow) ;
+      3. brouillons de services/drafts/<Name>/, s'il y en a : SPEC.md et INFRA.md copiés dans docs/, ARCHITECTURE.md et
+         ROADMAP.md à la racine (les originaux partent une fois le dépôt poussé) ; puis premier commit sur main, branche develop (gitflow) ;
       4. codegraph init ;
       5. sauf -Local : dépôt GitHub privé, main et develop poussées, develop par défaut, entrée dans
          repos.yaml (archi, thème s'il y a un front, et ports), labels et Project par github-setup.ps1 ; avec une
@@ -280,8 +280,9 @@ if (-not $Local) {
 $drafts = Join-Path $root 'drafts' $Name
 $draftRoadmap = Join-Path $drafts 'ROADMAP.md'
 $hasRoadmap = Test-Path -LiteralPath $draftRoadmap -PathType Leaf
-if ($hasRoadmap -and -not @(ConvertFrom-Roadmap -Lines (Get-Content -LiteralPath $draftRoadmap))) {
-    Stop-NewProject "$draftRoadmap n'a aucune feature : une version « ## v0.1 — Nom », puis des lignes « 1. **Titre** »."
+if ($hasRoadmap) {
+    $features = try { @(ConvertFrom-Roadmap -Lines @(Get-Content -LiteralPath $draftRoadmap)) } catch { Stop-NewProject "$draftRoadmap : $($_.Exception.Message)." }
+    if (-not $features) { Stop-NewProject "$draftRoadmap n'a aucune feature : une version « ## v0.1 — Nom », puis des lignes « 1. **Titre** »." }
 }
 
 # --- 2 à 5. Création, étape par étape ----------------------------------------------
@@ -339,8 +340,8 @@ try {
 
     if ($steps.Contains('Drafts')) {
         Invoke-Step $steps.Drafts {
-            $draft = Move-ProjectDraft -Drafts $drafts -Project $path
-            if ($draft.Left) { Write-Host "Laissé dans drafts/$Name : $($draft.Left -join ', ')." -ForegroundColor Yellow }
+            $script:draft = Copy-ProjectDraft -Drafts $drafts -Project $path
+            if ($draft.Other) { Write-Host "Non repris de drafts/$Name : $($draft.Other -join ', ')." -ForegroundColor Yellow }
         }
     }
 
@@ -380,6 +381,10 @@ try {
             git -C $path push --quiet --set-upstream origin main develop
             if ($LASTEXITCODE -ne 0) { return }
             gh repo edit "$owner/$Name" --default-branch develop | Out-Null
+            if ($LASTEXITCODE -ne 0 -or -not $steps.Contains('Drafts')) { return }
+            # Seulement ici : avant d'être poussés, les brouillons, que Git ignore, n'ont pas d'autre copie sûre.
+            foreach ($file in $draft.Copied) { Remove-Item -LiteralPath (Join-Path $drafts $file) }
+            if (-not $draft.Other) { Remove-Item -LiteralPath $drafts }
         }
 
         Invoke-Step $steps.Entry {
@@ -395,8 +400,7 @@ try {
             Invoke-Step $steps.Roadmap {
                 & (Join-Path $PSScriptRoot 'publish-roadmap.ps1') -Name $Name
                 if ($LASTEXITCODE -ne 0) { return }
-                $first = @(ConvertFrom-Roadmap -Lines (Get-Content -LiteralPath (Join-Path $path 'ROADMAP.md')))[0].Issue
-                git -C $path commit --quiet -m "docs(roadmap): link each feature to its issue (#$first)" -- ROADMAP.md
+                git -C $path commit --quiet -m "docs(roadmap): add the issue number of each feature" -- ROADMAP.md
                 if ($LASTEXITCODE -ne 0) { return }
                 git -C $path push --quiet origin develop
             }
@@ -414,6 +418,7 @@ catch {
     }
     else {
         Write-Host "Le dépôt $owner/$Name existe déjà sur GitHub : une relance serait refusée, finir à la main les étapes restantes." -ForegroundColor Yellow
+        if ($steps.Contains('Roadmap')) { Write-Host "Les issues se reprennent par ./scripts/publish-roadmap.ps1 -Name $Name, une fois l'entrée de repos.yaml écrite ; puis commiter ROADMAP.md." -ForegroundColor Yellow }
     }
     exit 1
 }
