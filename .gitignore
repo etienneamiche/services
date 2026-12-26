@@ -24,6 +24,7 @@ secrets.json
 
 # Outils
 .codegraph/
+.claude/settings.local.json
 # <<< harness
 
 # Liste blanche : le dépôt `services` ne versionne que le harness racine.

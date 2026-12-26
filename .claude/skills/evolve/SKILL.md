@@ -29,7 +29,7 @@ Deux fichiers :
 - `docs/catalog/rules.md`, **écrit à la main et versionné**. Absent : le clone de `services` n'est pas à jour. Sans lui, continuer est possible, mais dire dans l'ADR et dans le compte rendu que les règles d'affectation et la marge de mémoire n'ont pas été vérifiées.
 
 - **Déjà couvert** : dire par quoi (l'option, le paquet, la brique) et comment s'en servir, puis **s'arrêter**. Pas d'ADR pour ce qui existe. Proposer de fermer l'issue d'origine avec cette réponse.
-- **Couvert à moitié** : une option existe dans un template, mais le chart la refuse, ou l'inverse. C'est un vrai besoin : le reste du circuit porte sur le maillon qui manque.
+- **Couvert à moitié** : une option existe dans un template, mais le chart la refuse, ou l'inverse. C'est un vrai besoin : le reste du circuit porte sur le maillon qui manque. Si la décision est déjà écrite (un ADR, le cadrage, ou la doc de la plateforme qui dit quand lever ce refus) et que sa condition est remplie, pas de nouvel ADR : citer ce texte, vérifier que la condition l'est vraiment, et passer à l'issue du dépôt concerné (étape 5, point 2).
 - **Non couvert** : continuer.
 
 ## 3. Faire concevoir l'ADR par `architect`

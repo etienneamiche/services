@@ -12,7 +12,8 @@ BeforeDiscovery {
     $HasReact = Test-Path (Join-Path $PSScriptRoot '..' 'modules' 'react')
     $HasDotnet = Test-Path (Join-Path $PSScriptRoot '..' 'modules' 'dotnet')
     $HasInfra = Test-Path (Join-Path $PSScriptRoot '..' 'modules' 'infra')
-    $HasLaunch = Test-Path (Join-Path $PSScriptRoot '..' '..' 'scripts' 'launch.ps1')
+    # La racine services a son propre script du même nom, qui n'est pas celui du harness.
+    $HasLaunch = -not $IsRoot -and (Test-Path (Join-Path $PSScriptRoot '..' '..' 'scripts' 'launch.ps1'))
     $Tools = @(Get-ChildItem (Join-Path $PSScriptRoot '..' 'tools') -File -Filter '*.ps1' | ForEach-Object { @{ name = $_.Name; path = $_.FullName } })
 }
 
