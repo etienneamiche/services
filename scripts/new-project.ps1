@@ -279,6 +279,7 @@ if (-not $Local) {
 # Une roadmap illisible se découvre ici, et non une fois le dépôt créé.
 $drafts = Join-Path $root 'drafts' $Name
 $draftRoadmap = Join-Path $drafts 'ROADMAP.md'
+$draft = $null
 $hasRoadmap = Test-Path -LiteralPath $draftRoadmap -PathType Leaf
 if ($hasRoadmap) {
     $features = try { @(ConvertFrom-Roadmap -Lines @(Get-Content -LiteralPath $draftRoadmap)) } catch { Stop-NewProject "$draftRoadmap : $($_.Exception.Message)." }
@@ -381,10 +382,16 @@ try {
             git -C $path push --quiet --set-upstream origin main develop
             if ($LASTEXITCODE -ne 0) { return }
             gh repo edit "$owner/$Name" --default-branch develop | Out-Null
-            if ($LASTEXITCODE -ne 0 -or -not $steps.Contains('Drafts')) { return }
-            # Seulement ici : avant d'être poussés, les brouillons, que Git ignore, n'ont pas d'autre copie sûre.
-            foreach ($file in $draft.Copied) { Remove-Item -LiteralPath (Join-Path $drafts $file) }
-            if (-not $draft.Other) { Remove-Item -LiteralPath $drafts }
+        }
+
+        # Seulement une fois poussés : Git ignore les brouillons, et ils n'ont pas d'autre copie sûre avant. Un fichier
+        # retenu par un éditeur n'arrête pas la création : tout le reste est à faire.
+        if ($steps.Push -in $done -and $draft) {
+            try {
+                foreach ($file in $draft.Copied) { Remove-Item -LiteralPath (Join-Path $drafts $file) -ErrorAction Stop }
+                if (-not (Get-ChildItem -LiteralPath $drafts -Force)) { Remove-Item -LiteralPath $drafts -ErrorAction Stop }
+            }
+            catch { Write-Host "Brouillons à retirer à la main de $drafts (ils sont dans le dépôt) : $($_.Exception.Message)" -ForegroundColor Yellow }
         }
 
         Invoke-Step $steps.Entry {

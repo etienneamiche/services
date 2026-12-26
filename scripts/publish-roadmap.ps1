@@ -40,9 +40,13 @@ $file = Join-Path $repo.fullPath 'ROADMAP.md'
 if (-not (Test-Path -LiteralPath $file)) { Write-Host "$file absent." -ForegroundColor Red; exit 1 }
 $slug = "$($config.owner)/$Name"
 
+# Une erreur de format se corrige dans le fichier : elle s'annonce avant toute création, sans conseiller de relancer.
+try { $features = @(ConvertFrom-Roadmap -Lines @(Get-Content -LiteralPath $file) | Where-Object { -not $Version -or $_.Version -in $Version }) }
+catch { Write-Host "$file : $($_.Exception.Message)." -ForegroundColor Red; exit 1 }
+if (-not $features) { Write-Host "$file : aucune feature à publier. Une version « ## v0.1 — Nom », puis des lignes « 1. **Titre** »." -ForegroundColor Red; exit 1 }
+
 if (-not $PSCmdlet.ShouldProcess($slug, 'créer les milestones et les issues de ROADMAP.md')) {
-    ConvertFrom-Roadmap -Lines @(Get-Content -LiteralPath $file) | Where-Object { -not $Version -or $_.Version -in $Version } |
-        Format-Table Version, Issue, Title -AutoSize | Out-Host
+    $features | Format-Table Version, Issue, Title -AutoSize | Out-Host
     exit 0
 }
 
@@ -63,8 +67,9 @@ catch {
 }
 if ($noCard.Count) {
     # Une relance ne les reprend pas : elle ramènerait en « Idée » les cartes déjà avancées.
-    Write-Host 'Sans carte dans le Project. À placer, depuis le dépôt du projet :' -ForegroundColor Yellow
-    foreach ($n in $noCard) { Write-Host "  pwsh -NoProfile -File .harness/tools/board.ps1 -Issue $n -Status 'Idée' -Repo $slug" -ForegroundColor Yellow }
+    Write-Host "Sans carte dans le Project : $(($noCard | ForEach-Object { "#$_" }) -join ', ')." -ForegroundColor Yellow
+    if (-not (Test-Path -LiteralPath $board)) { Write-Host "$board absent : installer le harness dans le projet, puis placer les cartes." -ForegroundColor Yellow }
+    else { foreach ($n in $noCard) { Write-Host "  pwsh -NoProfile -File '$board' -Issue $n -Status 'Idée' -Repo $slug" -ForegroundColor Yellow } }
 }
 Write-Host 'ROADMAP.md porte les numéros : à commiter dans le projet.'
 exit 0
