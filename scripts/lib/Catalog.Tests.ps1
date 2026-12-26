@@ -52,6 +52,26 @@ frontend: { enabled: false, resources: { requests: { memory: 16Mi }, limits: { m
 backend: { enabled: false, resources: { requests: { memory: 96Mi }, limits: { memory: 256Mi } } }
 postgres: { enabled: false, resources: { requests: { memory: 256Mi }, limits: { memory: 512Mi } } }
 '@
+        foreach ($brick in 'frontend', 'backend') { New-File "$Root/homelab/charts/app/templates/$brick.yaml" "resources:`n  {{- toYaml .Values.$brick.resources | nindent 2 }}" }
+        New-File "$Root/homelab/charts/app/templates/postgres.yaml" @'
+sidecar:
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+---
+resources:
+  {{- toYaml .Values.postgres.resources | nindent 2 }}
+---
+job:
+  resources:
+    requests:
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+'@
         New-File "$Root/homelab/clusters/home/platform/tools.yaml" @'
 kind: Application
 metadata: { name: traefik }
@@ -80,7 +100,7 @@ resource "vm" "k3s_01" {
   }
 }
 '@
-        New-File "$Root/homelab/docs/07-plateforme-k3s-gitops.md" "| ArgoCD | ~1 Go |`n| **Total socle** | **≈ 2,2–2,5 Go** |`n"
+        New-File "$Root/homelab/docs/07-plateforme-k3s-gitops.md" "**Cluster ``vps`` :**`n`n| **Total socle** | **≈ 1–9 Go** |`n`n**Cluster ``home`` (socle) :**`n`n| ArgoCD | ~1 Go |`n| **Total socle** | **≈ 2,2–2,5 Go** |`n`n# Suite`n"
     }
 }
 
@@ -114,7 +134,7 @@ Describe 'New-Catalog' {
 
     It 'dit ce que le chart sait déployer' {
         $data.platform.chart.version | Should -Be '0.3.0'
-        $data.platform.chart.bricks | Should -Be 'frontend', 'backend'
+        $data.platform.chart.bricks | Should -Be 'backend', 'frontend', 'postgres'
         $data.platform.chart.exposure | Should -Be 'prive', 'public'
         $data.platform.chart.auth | Should -Be 'none'
     }
@@ -125,15 +145,15 @@ Describe 'New-Catalog' {
         $cluster.components[1].charts | Should -Be 'operator 4.5.6'
     }
 
-    It 'compte la mémoire d''une app au tag déployé, homelab puis l''app puis le chart' {
-        $cluster.apps[0].requestsMiB | Should -Be (16 + 96 + 300)
-        $cluster.apps[0].limitsMiB | Should -Be (64 + 1024 + 512)
+    It 'compte la mémoire d''une app au tag déployé, homelab puis l''app puis le chart, avec ce que le chart ajoute' {
+        $cluster.apps[0].requestsMiB | Should -Be (16 + 96 + 300 + 64 + 32)
+        $cluster.apps[0].limitsMiB | Should -Be (64 + 1024 + 512 + 256 + 128)
     }
 
-    It 'calcule la mémoire libre sur la borne haute de la plateforme et les plafonds des apps' {
+    It 'calcule la mémoire libre sur la borne haute de la plateforme de ce cluster et les plafonds des apps' {
         $cluster.memoryMiB.total | Should -Be 10240
         $cluster.memoryMiB.platform | Should -Be 2560
-        $cluster.memoryMiB.free | Should -Be (10240 - 2560 - 1600)
+        $cluster.memoryMiB.free | Should -Be (10240 - 2560 - 1984)
     }
 
     It 'dit où chaque app est déployée' {
@@ -144,11 +164,20 @@ Describe 'New-Catalog' {
     It 'se convertit en JSON et en Markdown' {
         ($data | ConvertTo-Json -Depth 12 | ConvertFrom-Json).platform.clusters[0].apps[0].name | Should -Be 'shop'
         $text = Format-Catalog -Data $data -Warnings $catalog.Warnings
-        $text | Should -Match '\*\*6080 libres\*\*'
+        $text | Should -Match '\*\*5696 libres\*\*'
         $text | Should -Match '\| shop \| react \| dotnet \| oui \| none \| home, public \|'
         $text | Should -Match '\| draft \| react \| none \| non \| none \| non \|'
+        $text | Should -Match 'Une estimation, pas une mesure'
         $text | Should -Not -Match 'Incomplet'
     }
+}
+
+Describe 'ConvertTo-Mebibyte' {
+    It 'lit <Quantity> comme <Expected> Mio' -ForEach @(
+        @{ Quantity = '64Mi'; Expected = 64 }, @{ Quantity = '1.5Gi'; Expected = 1536 }, @{ Quantity = '512M'; Expected = 489 }
+        @{ Quantity = '1048576'; Expected = 1 }, @{ Quantity = '1Ki'; Expected = 1 }
+    ) { ConvertTo-Mebibyte $Quantity | Should -Be $Expected }
+    It 'refuse <_>' -ForEach '', '12mi', '-1Mi', '1 Gi' { { ConvertTo-Mebibyte $_ } | Should -Throw '*illisible*' }
 }
 
 Describe 'New-Catalog avec une source abîmée' {
@@ -161,6 +190,7 @@ Describe 'New-Catalog avec une source abîmée' {
         @{ What = 'un budget illisible'; File = 'homelab/docs/07-plateforme-k3s-gitops.md'; Text = 'rien'; Warning = '*Total socle*' }
         @{ What = 'une machine inconnue'; File = 'homelab/tofu/proxmox/main.tf'; Text = ''; Warning = '*k3s-01 introuvable*' }
         @{ What = 'un tag déployé absent'; File = 'homelab/clusters/home/apps/shop/config.yaml'; Text = "version: 9.9.9`nexposure: public"; Warning = '*app shop*v9.9.9*' }
+        @{ What = 'une quantité illisible'; File = 'homelab/clusters/home/apps/shop/config.yaml'; Text = "version: 1.2.0`nvalues: { backend: { resources: { limits: { memory: lots } } } }"; Warning = '*app shop*backend.resources.limits.memory*lots*' }
         @{ What = 'un template cassé'; File = 'template-react/copier.yml'; Text = 'a: [b'; Warning = 'template-react*' }
         @{ What = 'un release.json cassé'; File = 'libs/release.json'; Text = '{'; Warning = 'libs*' }
     ) {

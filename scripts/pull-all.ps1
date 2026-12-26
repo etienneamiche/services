@@ -7,8 +7,8 @@
     Ne fait jamais que des `pull --ff-only`, et seulement sur un dépôt propre.
     Un dépôt modifié, en avance ou divergent est signalé, jamais touché.
     Les dépôts `status: planned` sont ignorés.
-    À la fin, régénère le catalogue de l'architecte (scripts/build-catalog.ps1) et la page d'état
-    (scripts/build-site.ps1), sauf avec -NoSite.
+    À la fin, régénère le catalogue de l'architecte (scripts/build-catalog.ps1), puis la page d'état
+    (scripts/build-site.ps1), que -NoSite saute.
 
 .EXAMPLE
     ./scripts/pull-all.ps1
@@ -88,8 +88,8 @@ $rows | Format-Table -AutoSize | Out-Host
 $planned = @($config.repos | Where-Object { $_.status -eq 'planned' }).Count
 Write-Host "$planned dépôt(s) prévu(s), ignoré(s)."
 
-# Le catalogue aussi : ses propres avertissements disent ce qui manque.
-if (-not $NoSite -and -not $WhatIfPreference) {
+# Le catalogue suit les dépôts, sans réseau : ses propres avertissements disent ce qui manque.
+if (-not $WhatIfPreference) {
     try { & (Join-Path $PSScriptRoot 'build-catalog.ps1') }
     catch { Write-Warning "catalogue non généré : $($_.Exception.Message)" }
 }

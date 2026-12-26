@@ -55,22 +55,46 @@ function Get-LibEntries {
     }
 }
 
-function ConvertTo-Mebibyte([string] $Quantity) {
-    if ($Quantity -match '^(\d+)Gi$') { return 1024 * [int] $Matches[1] }
-    if ($Quantity -match '^(\d+)Mi$') { return [int] $Matches[1] }
-    throw "quantité de mémoire illisible : « $Quantity »"
+function ConvertTo-Mebibyte([string] $Quantity, [string] $What = 'mémoire') {
+    # Quantité de mémoire de Kubernetes, arrondie au Mio supérieur.
+    $units = @{ '' = 1; k = 1e3; M = 1e6; G = 1e9; T = 1e12; Ki = 1KB; Mi = 1MB; Gi = 1GB; Ti = 1TB }
+    if ($Quantity -cnotmatch '^(\d+(?:\.\d+)?)([kMGT]|[KMGT]i)?$') { throw "$What illisible : « $Quantity »" }
+    [int] [math]::Ceiling([double]::Parse($Matches[1], [cultureinfo]::InvariantCulture) * $units["$($Matches[2])"] / 1MB)
+}
+
+function Get-ChartBrick($Values) {
+    # Les briques du chart commun : ce que ses valeurs activent, avec des ressources.
+    @($Values.Keys | Where-Object { $null -ne (Get-Value $Values "$_.enabled") -and (Get-Value $Values "$_.resources") } | Sort-Object)
+}
+
+function Get-ChartOverhead {
+    # Mémoire que le chart ajoute lui-même à chaque brique, en Mio, écrite en clair dans son gabarit : la sauvegarde de
+    # Postgres, et la migration, qui tourne à côté du reste pendant un déploiement.
+    param([Parameter(Mandatory)] [string] $ChartPath, [Parameter(Mandatory)] [string[]] $Brick)
+    $overhead = @{}
+    foreach ($name in $Brick) {
+        $overhead[$name] = @{ requests = 0; limits = 0 }
+        $kind = $null
+        foreach ($line in Get-Content -LiteralPath (Join-Path $ChartPath 'templates' "$name.yaml")) {
+            if ($line -match '^\s*(requests|limits):\s*$') { $kind = $Matches[1] }
+            elseif ($kind -and $line -match '^\s*memory:\s*([^\s{]+)\s*$') { $overhead[$name][$kind] += ConvertTo-Mebibyte $Matches[1] "mémoire du gabarit $name"; $kind = $null }
+        }
+    }
+    $overhead
 }
 
 function Get-AppReservation {
     # Mémoire réservée (requests) et plafond (limits) d'une app, en Mio. Pour chaque brique, le premier fichier de valeurs
-    # qui la règle l'emporte, comme Helm : config.yaml de homelab, puis deploy/values.yaml de l'app, puis le chart.
-    param([Parameter(Mandatory)] [object[]] $Values)
+    # qui la règle l'emporte, comme Helm : config.yaml de homelab, puis deploy/values.yaml de l'app, puis le chart (le dernier).
+    param([Parameter(Mandatory)] [object[]] $Values, [hashtable] $Overhead = @{})
     $total = [ordered]@{ requestsMiB = 0; limitsMiB = 0 }
-    foreach ($brick in 'frontend', 'backend', 'postgres') {
+    foreach ($brick in Get-ChartBrick $Values[-1]) {
         $first = { param($path) foreach ($v in $Values) { $found = Get-Value $v $path; if ($null -ne $found) { return $found } } }
         if (-not (& $first "$brick.enabled")) { continue }
-        $total.requestsMiB += ConvertTo-Mebibyte (& $first "$brick.resources.requests.memory")
-        $total.limitsMiB += ConvertTo-Mebibyte (& $first "$brick.resources.limits.memory")
+        foreach ($kind in 'requests', 'limits') {
+            $total["${kind}MiB"] += ConvertTo-Mebibyte (& $first "$brick.resources.$kind.memory") "$brick.resources.$kind.memory"
+            if ($Overhead[$brick]) { $total["${kind}MiB"] += $Overhead[$brick][$kind] }
+        }
     }
     $total
 }
@@ -92,10 +116,13 @@ function Get-NodeMemory {
 }
 
 function Get-PlatformMemory {
-    # Mémoire de la plateforme, en Mio : la borne haute du « Total socle » de homelab/docs/07, mesurée et écrite à la main.
-    param([Parameter(Mandatory)] [string] $HomelabPath)
+    # Mémoire de la plateforme d'un cluster, en Mio : la borne haute du « Total socle » de homelab/docs/07, une estimation
+    # écrite à la main. Ses Go comptent pour des Gio : l'écart va dans le sens de la prudence.
+    param([Parameter(Mandatory)] [string] $HomelabPath, [Parameter(Mandatory)] [string] $Cluster)
     $text = Get-Content -LiteralPath (Join-Path $HomelabPath 'docs' '07-plateforme-k3s-gitops.md') -Raw
-    if ($text -notmatch '(?m)^\| \*\*Total socle\*\* \|[^|]*?(\d+(?:,\d+)?) Go\*\* \|') { throw 'ligne « Total socle » introuvable dans homelab/docs/07-plateforme-k3s-gitops.md' }
+    # Entre le titre de ce cluster et le titre suivant : le total d'un autre cluster ne compte pas.
+    $section = [regex]::Match($text, "(?ms)^\*\*Cluster ``$([regex]::Escape($Cluster))``.*?(?=^\*\*Cluster |^#|\z)").Value
+    if ($section -notmatch '(?m)^\| \*\*Total socle\*\* \|[^|]*?(\d+(?:,\d+)?) Go\*\* \|') { throw "ligne « Total socle » du cluster « $Cluster » introuvable dans homelab/docs/07-plateforme-k3s-gitops.md" }
     [int] ([double]::Parse($Matches[1].Replace(',', '.'), [cultureinfo]::InvariantCulture) * 1024)
 }
 
@@ -112,23 +139,26 @@ function Get-ClusterEntry {
             }
         }
     }
-    $chart = & $ReadSource 'homelab, chart des apps' { Read-YamlFile (Join-Path $HomelabPath 'charts' 'app' 'values.yaml') }
+    $chartDir = Join-Path $HomelabPath 'charts' 'app'
+    $chart = & $ReadSource "homelab, valeurs du chart des apps ($Name)" { Read-YamlFile (Join-Path $chartDir 'values.yaml') }
+    $overhead = if ($chart) { & $ReadSource "homelab, gabarits du chart des apps ($Name)" { Get-ChartOverhead -ChartPath $chartDir -Brick (Get-ChartBrick $chart) } }
     $configs = @(Get-ChildItem -Path (Join-Path $dir 'apps' '*' 'config.yaml') -ErrorAction SilentlyContinue)
     $apps = foreach ($file in $configs) {
         $app = $file.Directory.Name
         & $ReadSource "app $app" {
+            if (-not $overhead) { throw 'chart des apps illisible' }
             $settings = Read-YamlFile $file.FullName
             $repo = $Config.repos | Where-Object { $_.name -eq $app } | Select-Object -First 1
             if (-not $repo) { throw "déployée sur « $Name », absente de repos.yaml" }
             # Au tag déployé, et non sur la branche en cours : c'est ce que lit ArgoCD.
             $own = git -C $repo.fullPath show "v$($settings.version):deploy/values.yaml" 2>$null | Out-String
             if ($LASTEXITCODE -ne 0) { throw "deploy/values.yaml illisible au tag v$($settings.version)" }
-            $reserved = Get-AppReservation -Values @((Get-Value $settings 'values'), ($own | ConvertFrom-Yaml), $chart)
+            $reserved = Get-AppReservation -Values @((Get-Value $settings 'values'), ($own | ConvertFrom-Yaml), $chart) -Overhead $overhead
             [ordered]@{ name = $app; version = "$($settings.version)"; exposure = $settings.exposure; requestsMiB = $reserved.requestsMiB; limitsMiB = $reserved.limitsMiB }
         }
     }
     $node = & $ReadSource "mémoire du cluster $Name" { Get-NodeMemory -HomelabPath $HomelabPath -Cluster $Name }
-    $platform = & $ReadSource "mémoire de la plateforme" { Get-PlatformMemory -HomelabPath $HomelabPath }
+    $platform = & $ReadSource "mémoire de la plateforme ($Name)" { Get-PlatformMemory -HomelabPath $HomelabPath -Cluster $Name }
     # Le budget se calcule sur les plafonds : c'est ce que les apps peuvent prendre toutes ensemble. Une app illisible
     # manquerait à la somme : la mémoire libre est alors inconnue, et non surestimée.
     $limits = ($apps | ForEach-Object { $_.limitsMiB } | Measure-Object -Sum).Sum
@@ -149,7 +179,7 @@ function Get-PlatformChart {
     $properties = $schema.properties
     [ordered]@{
         version  = "$((Read-YamlFile (Join-Path $chartDir 'Chart.yaml')).version)"
-        bricks   = @('frontend', 'backend', 'postgres' | Where-Object { $properties.Contains($_) })
+        bricks   = @(Get-ChartBrick (Read-YamlFile (Join-Path $chartDir 'values.yaml')))
         exposure = @(Get-Value $properties 'exposure.enum')
         auth     = @(Get-Value $properties 'auth.properties.mode.enum')
         # Tout ce qui n'est pas nommé ici (volume, tâche planifiée, file…) n'est pas couvert.
@@ -177,7 +207,7 @@ function New-Catalog {
     }
     $libs = & $read 'libs' { Get-LibEntries -Path (& $path 'libs') }
     $homelab = & $path 'infra'
-    $chart = & $read 'homelab, chart des apps' { Get-PlatformChart -HomelabPath $homelab }
+    $chart = & $read 'homelab, réglages du chart des apps' { Get-PlatformChart -HomelabPath $homelab }
     $clusters = & $read 'homelab, clusters' {
         foreach ($dir in Get-ChildItem -LiteralPath (Join-Path $homelab 'clusters') -Directory -ErrorAction Stop) {
             Get-ClusterEntry -HomelabPath $homelab -Name $dir.Name -Config $config -ReadSource $read
@@ -231,6 +261,7 @@ function Format-Catalog {
             $memory = $cluster.memoryMiB
             '', "### Cluster ``$($cluster.name)``", ''
             "Mémoire (Mio) : $(& $or $memory.total) au total, $(& $or $memory.platform) pour la plateforme, $($memory.apps) de plafonds pour les apps, **$(& $or $memory.free) libres**.", ''
+            '**Une estimation, pas une mesure.** La part de la plateforme vient d''un ordre de grandeur écrit à la main dans `homelab/docs/07-plateforme-k3s-gitops.md` : une brique ajoutée depuis n''y est pas. Les plafonds des apps comptent la sauvegarde de la base et la migration d''un déploiement, mais pas l''ancien pod qui reste le temps que le nouveau démarre, ni ce que le système garde sur la machine. Garder la marge de `rules.md`, et mesurer avant une décision serrée.', ''
             '| App | Version | Exposition | Réservé (Mio) | Plafond (Mio) |', '|---|---|---|---|---|'
             foreach ($app in $cluster.apps) { "| $($app.name) | $($app.version) | $($app.exposure) | $($app.requestsMiB) | $($app.limitsMiB) |" }
             '', 'Briques de la plateforme :', ''
@@ -244,4 +275,4 @@ function Format-Catalog {
     ) -join "`n"
 }
 
-Export-ModuleMember -Function New-Catalog, Format-Catalog, Get-TemplateEntry, Get-LibEntries, Get-AppReservation, Get-NodeMemory, Get-PlatformMemory, Get-PlatformChart
+Export-ModuleMember -Function New-Catalog, Format-Catalog, Get-TemplateEntry, Get-LibEntries, ConvertTo-Mebibyte, Get-AppReservation, Get-NodeMemory, Get-PlatformMemory, Get-PlatformChart
