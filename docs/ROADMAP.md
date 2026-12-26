@@ -35,7 +35,8 @@
 | 9 ✅ | Harness racine, architecte, `/start-project`, `/evolve`, `/integrate` | 8 |
 | 10 ✅ | CI/CD | 9 |
 | 11 | Ce qui dépend de la plateforme k3s | 10 + H1 |
-| 12 | Jeu multijoueur : `template-game-multi` | 11 |
+| 12 | Révision du harness à l'usage | 11 |
+| 13 | Jeu multijoueur : `template-game-multi` | 12 |
 
 > **Décision du 2026-12-18.** Le jeu multijoueur, d'abord prévu en phase 7, passe en dernier : il attend un système éprouvé et une première app exposée. Après la phase 6 vient donc la phase 8, et les autres numéros ne changent pas.
 
@@ -345,12 +346,12 @@ Release **v0.3.0**.
 - Un site existant reçoit son rapport `INTEGRATION.md`.
 
 **Bilan (2026-12-26)**
-- **Harness [v0.9.0](https://github.com/etienneamiche/harness/releases/tag/v0.9.0)**, installé aussi à la racine : `/start-project`, `/evolve`, `/integrate`, `/audit-all` et `/doctor`. Dans `services` : le catalogue ([services#89](https://github.com/etienneamiche/services/pull/89)) et les issues ouvertes depuis la roadmap ([services#91](https://github.com/etienneamiche/services/pull/91)).
+- **Harness [v0.9.0](https://github.com/etienneamiche/harness/releases/tag/v0.9.0)**, installé aussi à la racine : `/start-project`, `/evolve`, `/integrate`, `/audit-all` et `/doctor`. Dans `services` : le catalogue ([services#90](https://github.com/etienneamiche/services/pull/90)) et les issues ouvertes depuis la roadmap ([services#92](https://github.com/etienneamiche/services/pull/92)).
 - **`/start-project`** : `cockpit`, le tableau de bord des PR, est né de l'idée 8. Son dépôt a ses docs, sa roadmap et 7 issues liées ; ses tests passent dès la création.
 - **`/evolve`** : une app privée avec un back ne pouvait pas passer par Authelia. Le besoin a donné une PR sur le chart commun, dans `homelab`.
 - **Réserves** :
-  - `/integrate` n'a été essayé que sur un petit site factice, écrit pour l'occasion. Le rapport d'un vrai site attend que tu en choisisses un ;
-  - les trois skills ont été suivis pas à pas dans une session déjà ouverte, sans être lancés par leur commande.
+  - `/integrate` n'a été essayé que sur un petit site factice, écrit pour l'occasion. Ce critère de sortie est levé pour ne pas retarder la suite : le rapport d'un vrai site attend que tu en choisisses un ([services#102](https://github.com/etienneamiche/services/issues/102)) ;
+  - les trois skills ont été suivis pas à pas dans une session déjà ouverte, sans être lancés par leur commande (même issue).
 - **Leçon** : quand la décision est déjà écrite quelque part, un nouvel ADR ne fait que la répéter. `/evolve` passe alors directement à l'issue.
 
 ---
@@ -378,7 +379,7 @@ Release **v0.3.0**.
 - La CI de `harness` refuse une release qui casse une archi.
 
 **Bilan (2026-12-26)**
-- **La CI** : `checks.yml` tourne sur chaque PR (build, tests, lint, gitleaks, doctor). Celle de `harness` génère et teste chaque archi, sur Linux et, pour deux scénarios, sur Windows.
+- **La CI** : `checks.yml` tourne sur chaque PR (build, tests, lint, gitleaks, doctor). Celle de `harness` génère et teste chaque archi, sur Linux et, pour deux scénarios, sur Windows. Le contrôle exigé sur `main` dépend de tous ces essais : une archi cassée bloque la fusion. Ce refus n'a pas été provoqué exprès.
 - **La protection de `main`** : `harness`, `libs` et les deux templates exigent la PR, la CI verte et le statut `auditor` (`scripts/github-setup.ps1`). Sans revue, GitHub refuse la fusion : constaté sur deux PR.
 - **Release d'une app** : la v0.2.2 de `demo-stack` a publié ses trois images, puis `open-version-pr.ps1`, le dernier pas de `/release`, a ouvert la PR de version dans `homelab`. Le skill a été suivi pas à pas.
 - **Renovate** : une PR de correctifs s'est fusionnée seule ([libs#52](https://github.com/etienneamiche/libs/pull/52)). Ses contrôles avaient dû être lancés à la main ; la [v0.9.1](https://github.com/etienneamiche/harness/releases/tag/v0.9.1) corrige ce défaut.

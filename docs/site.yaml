@@ -10,6 +10,7 @@ deliverables:
   items:
     - { label: "/start-project, étapes 7 et 8 : PR d'infra et v0 déployée", done: false }
     - { label: "La connexion Google d'une app publique, gérée par son back", done: false }
+    - { label: "/integrate, essayé sur un vrai site (reste de la phase 9)", done: false }
     - { label: "Le service feedback", repo: feedback }
     - { label: "services-map et /map-infra", repo: services-map }
     - { label: "/homelab lit l'état réel de l'infra, en lecture seule", done: false }

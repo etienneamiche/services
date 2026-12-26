@@ -326,7 +326,7 @@ Nos hooks cohabitent sans erreur avec le hook global de codegraph et ceux de pon
 - **Trois sortes de PR** : une pour les correctifs et les dépendances de dev, une pour les autres versions mineures, une par version majeure. Ces PR n'ont pas d'issue : leur message de fusion porte le numéro de la PR.
 - **Un délai de trois jours** après la parution d'une version, sauf pour les paquets de `libs`.
 - **Les contrôles du dépôt tournent sur chaque PR** (`checks.yml`), et leur résultat s'affiche dessus, au statut `checks`.
-- **La PR des correctifs et des dépendances de dev se fusionne seule** quand ses contrôles sont verts, sans revue. Les autres passent par la revue `auditor`.
+- **La PR des correctifs et des dépendances de dev se fusionne seule** quand ses contrôles sont verts, sans revue : le workflow pose alors lui-même le statut `auditor`, avec la mention de cette dispense. Les autres passent par la revue `auditor`.
 - **Un réglage par dépôt, à faire à la main** : « Allow GitHub Actions to create and approve pull requests », dans ses réglages Actions. Sans lui, le workflow échoue dès qu'il a une PR à ouvrir.
 
 `homelab` a son propre Renovate, qui suit les charts, les images et les versions du cluster, sans jamais fusionner. Les actions GitHub ne sont pas suivies : elles sont épinglées dans les workflows du harness, et se montent à la main.
