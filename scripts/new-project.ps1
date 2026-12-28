@@ -14,7 +14,8 @@
          Avec un front et un back, chacun reçoit les réponses croisées : le front son client de
          l'API (api: openapi) et le port du back, le back has_frontend ;
       3. brouillons de services/drafts/<Name>/, s'il y en a : SPEC.md et INFRA.md copiés dans docs/, ARCHITECTURE.md et
-         ROADMAP.md à la racine (les originaux partent une fois le dépôt poussé) ; puis premier commit sur main, branche develop (gitflow) ;
+         ROADMAP.md à la racine, AGENTS.md à la place du texte « À compléter » de celui du projet (section « Spécificités
+         de ce projet », sans son titre) ; les originaux partent une fois le dépôt poussé ; puis premier commit sur main, branche develop (gitflow) ;
       4. codegraph init ;
       5. sauf -Local : dépôt GitHub privé, main et develop poussées, develop par défaut, entrée dans
          repos.yaml (archi, thème s'il y a un front, et ports), labels et Project par github-setup.ps1 ; avec une
