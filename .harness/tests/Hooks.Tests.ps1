@@ -2002,6 +2002,25 @@ Describe 'doctor : imports d''AGENTS.md' {
     }
 }
 
+Describe 'doctor : spécificités d''AGENTS.md' {
+    It '<Label>' -ForEach @(
+        @{ Label = 'texte livré'; Text = "## Spécificités de ce projet`n`n*À compléter : ce qui distingue ce projet des conventions communes (domaine, contraintes, pièges connus).*`n`n## Conventions communes"; Expected = 'spécificités\s+WARN' }
+        @{ Label = 'section vide'; Text = "## Spécificités de ce projet`n`n## Conventions communes"; Expected = 'spécificités\s+WARN' }
+        @{ Label = 'section remplie'; Text = "## Spécificités de ce projet`n`n- Les montants sont en centimes.`n`n## Conventions communes"; Expected = 'spécificités\s+OK' }
+        @{ Label = 'section absente : aucune ligne'; Text = '## Règles du projet'; Expected = $null }
+    ) {
+        $copy = Join-Path $TestDrive "specifics-$([guid]::NewGuid())"
+        New-Item -ItemType Directory $copy | Out-Null
+        foreach ($item in '.harness', '.claude', 'CLAUDE.md', '.copier-answers.harness.yml') { Copy-Item (Join-Path $script:Root $item) $copy -Recurse }
+        Set-Content (Join-Path $copy 'AGENTS.md') "# Projet`n`n$Text`n`n@.harness/conventions/core.md"
+        $out = Invoke-WithEnv @{ HARNESS_SKIP_PLUGINS = '1' } {
+            pwsh -NoProfile -NonInteractive -File (Join-Path $copy '.harness' 'tools' 'doctor.ps1') -Offline *>&1 | Out-String -Width 400
+        }
+        $out | Should -Match 'imports\s+OK'
+        if ($Expected) { $out | Should -Match $Expected } else { $out | Should -Not -Match 'spécificités' }
+    }
+}
+
 Describe 'doctor -Fix' {
     BeforeAll {
         # Faux claude et codegraph en tête du PATH : -Fix n'installe rien pour de vrai et ne crée aucun index,

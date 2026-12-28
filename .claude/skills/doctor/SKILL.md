@@ -55,6 +55,8 @@ Pour chaque ligne `WARN` ou `FAIL` : la cause, l'effet concret, la correction et
 - **Fichier absent** : une ligne `@…` d'`AGENTS.md`, ou d'un fichier qu'il importe, ne mène à rien, et les agents travaillent sans ces conventions, sans autre signal. Souvent un ancien chemin : la migration de la mise à jour n'a pas tourné (`copier update` sans `--trust`), ou la ligne a été écrite à la main. Comparer à `.harness/conventions/core.md`. `AGENTS.md` est au projet : proposer la correction, sur une branche. Dans `.harness/`, c'est un fichier du harness modifié ou absent.
 - **Conventions non importées** : la ligne `@.harness/conventions/core.md` a été ôtée d'`AGENTS.md`. La remettre.
 
+**spécificités** (WARN) : la section « Spécificités de ce projet » d'`AGENTS.md` est vide ou contient encore le texte livré. Les agents ne connaissent alors que les conventions communes. `AGENTS.md` est au projet : proposer quelques puces (domaine, contraintes, pièges connus), sur une branche.
+
 **Subagents** (FAIL)
 - Un agent dont le modèle diffère de `allowedAgents` tourne sur le mauvais modèle. Par exemple `auditor` sur Haiku fait une revue plus faible que prévu.
 - Un agent absent de la liste est refusé par `model-guard`.

@@ -125,6 +125,16 @@ elseif ($lost) { Add-Result 'imports' 'FAIL' "import d'un fichier absent : $($lo
 elseif ('.harness/conventions/core.md' -notin $imports) { Add-Result 'imports' 'FAIL' "AGENTS.md n'importe pas les conventions : ajouter la ligne @.harness/conventions/core.md" }
 else { Add-Result 'imports' 'OK' "$($imports.Count) fichiers importés depuis AGENTS.md" }
 
+# --- Spécificités du projet : section d'AGENTS.md vide, ou jamais remplie ---------
+$agentsFile = Join-Path $root 'AGENTS.md'
+$agentsText = (Test-Path -LiteralPath $agentsFile) ? [string] (Get-Content -LiteralPath $agentsFile -Raw) : ''
+if ($agentsText -match '(?ms)^## Spécificités de ce projet[ \t]*\r?$(.*?)(?=^## |\z)') {
+    if (-not $Matches[1].Trim() -or $Matches[1].Contains('*À compléter : ce qui distingue ce projet')) {
+        Add-Result 'spécificités' 'WARN' "section « Spécificités de ce projet » d'AGENTS.md à remplir : domaine, contraintes, pièges connus"
+    }
+    else { Add-Result 'spécificités' 'OK' "section remplie dans AGENTS.md" }
+}
+
 # --- Subagents : modèle déclaré conforme à la liste blanche ----------------------
 $agentIssues = foreach ($file in Get-ChildItem (Join-Path $root '.claude' 'agents') -Filter *.md -ErrorAction SilentlyContinue) {
     $text = Get-Content $file.FullName -Raw
