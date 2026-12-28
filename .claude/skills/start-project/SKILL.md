@@ -16,7 +16,7 @@ Un projet est **défini avant d'être créé** : tant que rien n'existe, changer
 | 2. Architecture | `ARCHITECTURE.md` | l'utilisateur, parmi 2 ou 3 propositions |
 | 3. Roadmap | `ROADMAP.md` | l'utilisateur |
 | 4. Infra | `INFRA.md` | l'utilisateur |
-| 5 et 6. Dépôt et issues | — | l'accord sur l'ensemble |
+| 5 et 6. Dépôt et issues | `AGENTS.md` (spécificités) | l'accord sur l'ensemble |
 
 **Mode essai** : si l'utilisateur demande un essai ou « sans publier », les brouillons s'écrivent comme d'habitude, et l'étape 5 se lance avec `-Local` : ni dépôt GitHub, ni issue, ni `repos.yaml`. L'idée garde son statut.
 
@@ -109,7 +109,11 @@ Faire valider, puis écrire `INFRA.md`. Il part dans le dépôt du projet, qui e
 
 ## 5. Créer le dépôt et ses issues
 
-Relire les quatre documents ensemble : un choix d'infra ou un `/evolve` a pu contredire la spécification ou la roadmap. Puis lancer l'essai à blanc, qui ne crée rien, et montrer sa sortie :
+Relire les quatre documents ensemble : un choix d'infra ou un `/evolve` a pu contredire la spécification ou la roadmap.
+
+Rédiger ensuite `drafts/<app>/AGENTS.md` : seulement les lignes de la section « Spécificités de ce projet », sans titre, que `new-project.ps1` place dans l'`AGENTS.md` du projet. Trois à six puces tirées de `SPEC.md`, d'`ARCHITECTURE.md` et d'`INFRA.md` : domaine, contraintes, pièges, ce qui s'écarte des conventions. Ne recopier ni ces documents, ni les conventions. L'utilisateur les valide avec l'ensemble : les montrer avec l'essai à blanc.
+
+Puis lancer l'essai à blanc, qui ne crée rien, et montrer sa sortie :
 
 ```
 pwsh -NoProfile -File scripts/new-project.ps1 -Name <app> -Description "<une phrase>" -Theme <thème> [-Frontend none] [-Backend dotnet] [-Postgres] [-Auth <mode>] [-Google] -WhatIf
