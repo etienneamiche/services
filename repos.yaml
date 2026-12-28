@@ -80,6 +80,6 @@ repos:
     kind: app
     visibility: private
     status: active
-    theme: tech
+    theme: app
     archi: { frontend: react, backend: dotnet, postgres: false, auth: forward-auth }
     ports: { front: 5220, back: 5221 }
