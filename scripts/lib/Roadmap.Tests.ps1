@@ -154,4 +154,49 @@ Describe 'Copy-ProjectDraft' {
         Get-Content (Join-Path $project 'ARCHITECTURE.md') | Should -Be 'draft ARCHITECTURE.md'
         Get-Content (Join-Path $project 'docs' 'INFRA.md') | Should -Be 'draft INFRA.md'
     }
+
+    Context 'AGENTS.md' {
+        BeforeEach {
+            $root = Join-Path $TestDrive (New-Guid)
+            $drafts, $project = (Join-Path $root 'drafts'), (Join-Path $root 'project')
+            New-Item -ItemType Directory -Force $drafts, $project | Out-Null
+            Set-Content (Join-Path $drafts 'SPEC.md') 'draft SPEC.md'
+            $agents = Join-Path $project 'AGENTS.md'
+            $template = "# wiki`n`n## Spécificités de ce projet`n`n*À compléter : ce qui distingue ce projet des conventions communes (domaine, contraintes, pièges connus).*`n`n## Conventions communes`n`n@.harness/conventions/core.md`n"
+        }
+
+        It 'met le brouillon à la place de la ligne à compléter, sans toucher au reste (<Name>)' -ForEach @(
+            @{ Name = 'LF'; Newline = "`n" }
+            @{ Name = 'CRLF'; Newline = "`r`n" }
+        ) {
+            Set-Content $agents $template.Replace("`n", $Newline) -NoNewline
+            Set-Content (Join-Path $drafts 'AGENTS.md') "- Coût en `$ : `$0, `$& et `$1.`r`n- **Piège** : é.`n"
+            $result = Copy-ProjectDraft -Drafts $drafts -Project $project
+            $result.Copied | Should -Be 'SPEC.md', 'AGENTS.md'
+            $result.Other | Should -BeNullOrEmpty
+            $expected = "# wiki`n`n## Spécificités de ce projet`n`n- Coût en `$ : `$0, `$& et `$1.`n- **Piège** : é.`n`n## Conventions communes`n`n@.harness/conventions/core.md`n"
+            # En octets : l'absence de BOM compte aussi.
+            [IO.File]::ReadAllBytes($agents) | Should -Be ([Text.Encoding]::UTF8.GetBytes($expected.Replace("`n", $Newline)))
+        }
+
+        It 'ne change rien sans brouillon' {
+            Set-Content $agents $template -NoNewline
+            (Copy-ProjectDraft -Drafts $drafts -Project $project).Copied | Should -Be 'SPEC.md'
+            Get-Content $agents -Raw | Should -BeExactly $template
+        }
+
+        It 'refuse, sans rien écrire, si la ligne est introuvable' {
+            Set-Content (Join-Path $drafts 'AGENTS.md') '- Brouillon.'
+            Set-Content $agents '# wiki' -NoNewline
+            { Copy-ProjectDraft -Drafts $drafts -Project $project } | Should -Throw '*Aucun brouillon*'
+            Get-Content $agents -Raw | Should -BeExactly '# wiki'
+            Join-Path $project 'docs' | Should -Not -Exist
+        }
+
+        It 'refuse, sans rien écrire, si le projet n''a pas d''AGENTS.md' {
+            Set-Content (Join-Path $drafts 'AGENTS.md') '- Brouillon.'
+            { Copy-ProjectDraft -Drafts $drafts -Project $project } | Should -Throw '*Aucun brouillon*'
+            Get-ChildItem $project | Should -BeNullOrEmpty
+        }
+    }
 }

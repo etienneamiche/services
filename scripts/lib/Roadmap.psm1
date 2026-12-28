@@ -133,6 +133,20 @@ function Copy-ProjectDraft {
     # de les retirer, une fois les copies poussées. Renvoie les brouillons copiés, et les autres fichiers du dossier.
     param([Parameter(Mandatory)] [string] $Drafts, [Parameter(Mandatory)] [string] $Project)
     $places = [ordered]@{ 'SPEC.md' = 'docs/SPEC.md'; 'INFRA.md' = 'docs/INFRA.md'; 'ARCHITECTURE.md' = 'ARCHITECTURE.md'; 'ROADMAP.md' = 'ROADMAP.md' }
+    # Le brouillon AGENTS.md n'est qu'une section : il prend la place de la ligne à compléter livrée par le harness.
+    # Traité en premier : une ligne introuvable arrête tout avant la moindre copie.
+    $specifics = Join-Path $Drafts 'AGENTS.md'
+    $hasSpecifics = Test-Path -LiteralPath $specifics -PathType Leaf
+    if ($hasSpecifics) {
+        $agents = Join-Path $Project 'AGENTS.md'
+        $placeholder = '*À compléter : ce qui distingue ce projet des conventions communes (domaine, contraintes, pièges connus).*'
+        $text = (Test-Path -LiteralPath $agents -PathType Leaf) ? (Get-Content -LiteralPath $agents -Raw) : ''
+        if (-not "$text".Contains($placeholder)) { throw "$agents est absent, ou n'a plus la ligne « $placeholder » que le brouillon AGENTS.md remplace. Aucun brouillon n'a été copié" }
+        $newline = $text.Contains("`r`n") ? "`r`n" : "`n"
+        $section = "$(Get-Content -LiteralPath $specifics -Raw)".Trim("`r", "`n") -replace '\r?\n', $newline
+        # String.Replace, et non -replace : un « $ » du brouillon reste tel quel.
+        Set-Content -LiteralPath $agents -Value $text.Replace($placeholder, $section) -NoNewline -Encoding utf8NoBOM
+    }
     $copied = foreach ($name in $places.Keys) {
         $from = Join-Path $Drafts $name
         if (-not (Test-Path -LiteralPath $from -PathType Leaf)) { continue }
@@ -142,7 +156,8 @@ function Copy-ProjectDraft {
         Copy-Item -LiteralPath $from -Destination $to -Force
         $name
     }
-    [pscustomobject]@{ Copied = @($copied); Other = @(Get-ChildItem -LiteralPath $Drafts -Force | Where-Object { $_.Name -notin $copied } | ForEach-Object Name) }
+    $copied = @($copied) + @(if ($hasSpecifics) { 'AGENTS.md' })
+    [pscustomobject]@{ Copied = $copied; Other = @(Get-ChildItem -LiteralPath $Drafts -Force | Where-Object { $_.Name -notin $copied } | ForEach-Object Name) }
 }
 
 Export-ModuleMember -Function ConvertFrom-Roadmap, Format-RoadmapIssue, Set-RoadmapIssue, Read-Roadmap, Publish-Roadmap, Copy-ProjectDraft
