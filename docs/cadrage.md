@@ -363,7 +363,7 @@ Le projet est **défini avant d'être créé**. Les brouillons vivent dans `serv
 | 7. PR infra | `git-ops` | Dans `homelab`, tout ce que décrit `INFRA.md` : `config.yaml` de l'app, accès et groupes dans Authelia, numéro et origine de la base, secrets SOPS à remplir, et la ligne de l'app dans le tableau « Apps » de `docs/adressage.md` (§3) |
 | 8. v0 | CI + toi | Squelette tagué `v0.1.0`, image sur GHCR, PR de version dans `homelab`. **Tu fusionnes, ArgoCD déploie** |
 
-⚠️ Tant que la plateforme k3s/ArgoCD de H1 (la plateforme du homelab) n'existe pas, l'étape 8 s'arrête à la PR ouverte dans `homelab`.
+⚠️ Tant que la phase 11 de la roadmap ne l'a pas livrée, l'étape 8 s'arrête à la PR ouverte dans `homelab`.
 
 ---
 

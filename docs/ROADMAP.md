@@ -389,7 +389,7 @@ Release **v0.3.0**.
 
 ## Phase 11 — Ce qui dépend de la plateforme k3s
 
-*Attend que H1, la plateforme du homelab, soit terminée.*
+*Peut commencer : H1, la plateforme du homelab, est close.*
 
 **Livrables**
 - `/start-project` étapes 7 et 8 : PR d'infra et v0 déployée.
@@ -448,7 +448,7 @@ L'infra a sa propre roadmap, dans `homelab/docs/03-roadmap.md` (dépôt privé).
 | Phase | Thème | Dépend de | État |
 |---|---|---|---|
 | H0 | Hyperviseur `pve-01` | — | ✅ Trois points reportés : les relevés de réception (avant la fin du droit de retour), la première sauvegarde réelle (avec le premier invité, en H1) et le test du runbook sur `pve-99` |
-| H1 | Plateforme : un cluster k3s, le VPS en relais, GitOps, une app privée et une app de test publique | H0, phase 4, module `infra` installé dans `homelab` ; phase 6 pour l'app de test | En cours : étapes 1 à 11 sur 11. Reste l'essai de reconstruction, reporté |
+| H1 | Plateforme : un cluster k3s, le VPS en relais, GitOps, une app privée et une app de test publique | H0, phase 4, module `infra` installé dans `homelab` ; phase 6 pour l'app de test | ✅ Un point reporté : l'essai de reconstruction de bout en bout |
 | H2 | Données et médias | H1 | — |
 | H3 | Réseau, sécurité et supervision | H2 | — |
 | H4 | IA locale | H1 | — |
@@ -456,7 +456,7 @@ L'infra a sa propre roadmap, dans `homelab/docs/03-roadmap.md` (dépôt privé).
 
 Le compteur d'étapes de la phase en cours se tient dans `homelab/docs/03-roadmap.md` : ses étapes sont la première liste numérotée de la section de la phase, et une étape faite commence par ✅. La page d'état le lit, et signale un écart avec celui de ce tableau. Elle compte une machine comme construite quand le titre en gras d'une étape faite la nomme entre accents graves.
 
-**Où en est H1.** Ses 11 étapes sont faites, app de test publique comprise. Il reste un critère de sortie : dérouler une fois la reconstruction de bout en bout. L'app de test reste en ligne jusqu'à cet essai, puis elle est supprimée.
+**H1 est close, avec un point reporté.** Ses 11 étapes sont faites, app de test publique comprise. La reconstruction n'a pas encore été déroulée de bout en bout : l'essai se fera plus tard, suivi par une issue de `homelab`. L'app de test reste en ligne jusque-là, puis elle est supprimée.
 
 **Dans `homelab` :**
 - le harness, de type `infra`, est installé, comme dans les autres dépôts. `homelab` est privé et sans protection de branche gratuite : `git-guard` y protège `main`, chaque PR reçoit une revue `auditor`, et **aucun agent ne fusionne** (`merge-pr.ps1` refuse les PR de `homelab`). C'est toi qui fusionnes, à la main ;
