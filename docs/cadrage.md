@@ -313,7 +313,7 @@ Nos hooks cohabitent sans erreur avec le hook global de codegraph et ceux de pon
 | `/doctor` | Lancer `harness-doctor.ps1` et expliquer les écarts (§18) |
 | `/help-harness` | Expliquer le fonctionnement du système : harness, hooks, modules, versions, mises à jour. Pour un doctor en échec, c'est `/doctor` |
 | `/integrate <dépôt>` | Mettre un site existant aux normes (§13) |
-| `/homelab <question>` | Répondre sur l'infra, le réseau, la roadmap et les problèmes du homelab, à partir de `homelab/docs` et, une fois la plateforme en place (H1), de l'état réel (`kubectl`, `argocd`) |
+| `/homelab <question>` | Répondre sur l'infra, le réseau, la roadmap et les problèmes du homelab, à partir de `homelab/docs` et, à partir de la phase 11, de l'état réel (`kubectl`, `argocd`) |
 | `/map-infra` | Régénérer la page d'infra de `services-map` |
 | `/audit-all` | Lancer `audit.ps1` et en faire la synthèse |
 
