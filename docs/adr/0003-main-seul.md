@@ -20,7 +20,7 @@ Une première app est passée à `main` seul et a publié sa version 1.0.0 ainsi
 
 - **Une branche courte par issue**, créée depuis `main` : `feature/<n>-<slug>` ou `fix/<n>-<slug>`.
 - **Une PR par issue, fusionnée en squash** dans `main`, après `/audit-pr`.
-- **Une version est un tag `vX.Y.Z` sur `main`**, préparé par une PR `release/x.y.z` courte, qui ne contient que le CHANGELOG et le numéro de version.
+- **Une version est un tag `vX.Y.Z` sur `main`**, préparé par une PR courte, `release/x.y.z`, qui ne change que le CHANGELOG. Le numéro de version est celui du tag.
 - **Un correctif urgent** est un `fix/<n>-<slug>` depuis `main`, suivi d'une version corrective.
 - **`new-project.ps1` crée le dépôt sur `main` seul**, et `audit.ps1` signale un dépôt qui a une autre branche par défaut, ou encore une branche `develop`.
 
