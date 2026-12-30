@@ -83,3 +83,11 @@ repos:
     theme: app
     archi: { frontend: react, backend: dotnet, postgres: false, auth: forward-auth }
     ports: { front: 5220, back: 5221 }
+
+  - name: wiki
+    kind: app
+    visibility: private
+    status: active
+    theme: app
+    archi: { frontend: react, backend: dotnet, postgres: true, auth: forward-auth }
+    ports: { front: 5230, back: 5231, db: 5232 }
