@@ -10,7 +10,7 @@ Un seul point d'entrée, `services/`, pour **démarrer, intégrer, développer, 
 - GitHub Free, compte personnel ;
 - **les briques communes publiques** (`services`, `harness`, les templates, `libs`, `feedback`) ; **`homelab`, ce qui décrit l'infra et les apps sont privés**, avec leurs images ;
 - Windows natif, **PowerShell 7** pour tous les scripts ;
-- Claude Code uniquement, en local ;
+- **un outil d'agent remplaçable** ([ADR 0004](adr/0004-independant-de-l-outil.md)) : tout le savoir vit dans les dépôts. Claude Code, en local, est l'outil de référence, et le seul dont les garde-fous sont branchés ;
 - **les scripts plutôt que les MCP** (`gh`, `git`, `copier`…), avec **codegraph** comme exception assumée ;
 - uniquement des branches simples : ni worktree, ni rebase interactif, ni manipulation Git complexe.
 
@@ -537,7 +537,7 @@ Objectif : un besoin nouveau (une techno, une dépendance, un service de platefo
 | **Des migrations automatiques entre versions** | Les `_migrations` de Copier lancent un script PowerShell lors d'un `copier update` qui franchit une version donnée (renommage de fichier, nouvelle clé de config…). Une version majeure est toujours accompagnée de sa migration et d'une note dans le CHANGELOG |
 | **Chaque release du harness est testée sur toutes les archis** | La CI de `harness` génère **chaque combinaison** (React seul, .NET + React + BDD, Python + React, jeu multi…) dans un dossier temporaire, la compile, la teste et passe les autotests de hooks. Une release qui casse une archi ne sort pas |
 | **Semver strict** | Patch : correctif. Minor : nouveau module ou nouvelle option, sans rupture. Major : rupture, avec migration. `harness-status` affiche l'écart de chaque projet |
-| **Les agents sont découplés de l'outil** | La logique vit dans `AGENTS.md` et les scripts. La couche propre à Claude Code (`.claude/`) reste mince. Changer d'outil ou suivre une évolution de Claude Code ne touche qu'elle |
+| **Les agents sont découplés de l'outil** | Règles, décisions et travaux vivent dans les dépôts, jamais dans la seule mémoire d'un outil ([ADR 0004](adr/0004-independant-de-l-outil.md)). La couche propre à Claude Code (`.claude/`) reste mince. **Limite** : les hooks et les sous-agents (§5 et §6) ne jouent que dans Claude Code. Ailleurs, il reste le hook Git `pre-commit`, la CI des dépôts qui en ont une, et la protection de `main` sur `harness`, les templates et `libs` |
 | **Version minimale de Claude Code déclarée** | Le harness déclare la version de Claude Code sous laquelle ses hooks ont été testés. Le doctor vérifie la version installée |
 | **Rien n'est figé dans la tête de l'architecte** | Le catalogue est régénéré depuis les dépôts : les nouveaux modules sont connus dès leur release |
 

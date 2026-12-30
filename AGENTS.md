@@ -11,7 +11,8 @@ Dépôt racine de l'écosystème : ses règles, ses décisions, et les scripts q
 - **`docs/cadrage.md` décrit le système tel qu'il est**, et `docs/ROADMAP.md` ce qui reste à faire. Un changement qui contredit le cadrage le corrige dans la même PR. Une décision qui engage l'écosystème devient un ADR dans `docs/adr/`.
 - **Les scripts** sont en PowerShell 7 : la logique dans `scripts/lib/`, avec ses tests Pester, et `-WhatIf` pour tout script qui écrit ailleurs qu'ici. Un nouveau script va aussi dans le tableau du cadrage (§14) et dans `docs/site.yaml`.
 - **Tests** : `Invoke-Pester scripts/lib/<Module>.Tests.ps1`. La suite de `Services` est longue : ne la lancer que si son module change.
-- Pas de gitflow : `main` seul, une issue et une PR par changement.
+- **`main` seul, dans tous les dépôts** ([ADR 0003](docs/adr/0003-main-seul.md)) : une issue et une PR par changement, jamais de `develop`.
+- **Aucune règle ni décision ne reste dans la seule mémoire d'un outil** ([ADR 0004](docs/adr/0004-independant-de-l-outil.md)) : elle va dans un `AGENTS.md`, les conventions du harness, un ADR, une issue ou la roadmap, dès qu'elle est donnée.
 
 ## Conventions communes
 
