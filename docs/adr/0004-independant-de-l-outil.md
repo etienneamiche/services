@@ -14,7 +14,7 @@ Trois choses seraient perdues en changeant d'outil :
 
 1. **Rester sur Claude Code seul.** Rien à faire, mais tout est à refaire le jour où l'outil change.
 2. **Porter tout, tout de suite, dans chaque outil**, garde-fous et sous-agents compris. Trois configurations à maintenir et à tester, pour des outils qui ne sont pas encore utilisés.
-3. **Garder le savoir dans les dépôts, sous une forme neutre, avec une couche mince par outil.** Les règles et les skills se lisent partout dès maintenant. Les garde-fous se portent quand un outil est vraiment essayé.
+3. **Garder le savoir dans les dépôts, sous une forme neutre, avec une couche mince par outil.** Les règles et les skills sont rendus lisibles partout ([harness#207](https://github.com/etienneamiche/harness/issues/207)). Les garde-fous se portent quand un outil est vraiment essayé.
 
 ## Décision
 
@@ -36,6 +36,6 @@ Trois choses seraient perdues en changeant d'outil :
 
 ## Conséquences
 
-- **Dans un autre outil, les garde-fous ne jouent pas encore.** Restent le hook Git `pre-commit` contre les fuites de secrets, la CI et, sur les dépôts publics, la protection de `main`. Le reste n'est qu'une règle écrite, que l'agent peut enfreindre.
+- **Dans un autre outil, les garde-fous ne jouent pas encore.** Restent le hook Git `pre-commit` contre les fuites de secrets, la CI des dépôts qui en ont une, et la protection de `main` sur `harness`, les templates et `libs`. Le reste n'est qu'une règle écrite, que l'agent peut enfreindre.
 - **Avant de travailler vraiment dans un autre outil**, une issue porte ses garde-fous et l'essaie sur `harness-sandbox`.
 - **Une règle demandée par l'utilisateur entre dans un dépôt dès qu'elle est donnée**, par une issue et une PR, même quand la suite est reportée.
