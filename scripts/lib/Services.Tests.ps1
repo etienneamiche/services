@@ -826,10 +826,19 @@ Describe 'Get-RepoAudit et Open-PackageIssue' {
     It 'rend une ligne par contrôle, même sans rien à lire : <Empty>' -ForEach @(@{ Empty = '[]' }, @{ Empty = '' }) {
         $answers['workflow list'] = $Empty; $answers['pr list'] = $Empty
         $rows = Get-RepoAudit -Slug 'o/r' -Path (New-AuditRepo 'feat: a (#1)') -Branch main
-        $rows.Controle -join ' ' | Should -Be 'versions CI publication PR commits'
+        $rows.Controle -join ' ' | Should -Be 'branches versions CI publication PR commits'
         $rows.Etat | Select-Object -Unique | Should -Be 'OK'
         Get-Line $rows 'publication' | Should -Be 'OK aucun tag'
         Get-Line $rows 'CI' | Should -Be 'OK aucun passage sur main'
+    }
+    It 'signale une branche par défaut autre que main, et une branche develop' {
+        $repo = New-AuditRepo 'feat: a (#1)'
+        git -C $repo update-ref refs/remotes/origin/autre main
+        Get-Line (Get-RepoAudit -Slug 'o/r' -Path $repo -Branch main) 'branches' | Should -Be 'OK main par défaut, pas de develop'
+        Get-Line (Get-RepoAudit -Slug 'o/r' -Path $repo -Branch autre) 'branches' | Should -Be 'WARN branche par défaut : autre, main attendue'
+        git -C $repo update-ref refs/remotes/origin/develop main
+        Get-Line (Get-RepoAudit -Slug 'o/r' -Path $repo -Branch main) 'branches' | Should -Be 'WARN develop existe encore'
+        Get-Line (Get-RepoAudit -Slug 'o/r' -Path $repo -Branch develop) 'branches' | Should -Be 'WARN branche par défaut : develop, main attendue ; develop existe encore'
     }
     It 'lit le dernier passage terminé de chaque workflow, et nomme celui qui échoue' {
         $answers['workflow list'] = '[{"id":1,"name":"checks"},{"id":2,"name":"publish"},{"id":3,"name":"jamais"}]'

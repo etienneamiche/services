@@ -355,13 +355,13 @@ Release **v0.3.0**.
 
 **Livrables**
 - Les workflows réutilisables dans `harness` : build, tests, lint, gitleaks, `harness-check` et doctor au niveau dépôt.
-- **La protection côté GitHub**, seule vraie garantie face à un contournement délibéré des hooks (mot cité, alias, `curl` avec un jeton : recommandation de la revue `auditor` de la PR harness #1). Un *ruleset* sur `main` de chaque dépôt public (gratuit), `harness`, les templates, `libs` et `feedback`, et sur `develop` pour `feedback`, en gitflow. Il impose :
+- **La protection côté GitHub**, seule vraie garantie face à un contournement délibéré des hooks (mot cité, alias, `curl` avec un jeton : recommandation de la revue `auditor` de la PR harness #1). Un *ruleset* sur `main` de chaque dépôt public (gratuit), `harness`, les templates, `libs` et `feedback`. Il impose :
   - la PR ;
   - la CI verte ;
   - **un contrôle de statut « auditor »**, que la revue `/audit-pr` publie sur le commit revu.
 
   `homelab` et les apps, privés, gardent leur limite connue, faute de protection de branche gratuite : seuls le harness et la revue `auditor` les protègent.
-- Le gitflow des apps, avec les images publiées, privées, sur GHCR. La CI complète des apps (build, tests, lint, gitleaks) remplace la CI minimale de la phase 6.
+- Les versions des apps par tag sur `main`, avec les images publiées, privées, sur GHCR. La CI complète des apps (build, tests, lint, gitleaks) remplace la CI minimale de la phase 6.
 - Le *playground* sur GitHub Pages. La publication de `libs` sur npm et nuget.org est déjà en place depuis la phase 6.
 - **La CI de `harness`** : génération de chaque archi, build, tests et Pester en `-Deep`.
 - Renovate, en place depuis la phase 6 pour npm et NuGet, s'étend aux images de base, aux actions GitHub et aux charts, et fusionne seul les correctifs et les dépendances de dev quand la CI est verte.

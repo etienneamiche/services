@@ -434,6 +434,13 @@ function Get-RepoAudit {
     $ref = "origin/$Branch"
     $row = { param($item, $state, $detail) [pscustomobject]@{ Depot = $Slug.Split('/')[-1]; Controle = $item; Etat = $state; Detail = $detail } }
 
+    $null = git -C $Path rev-parse --verify --quiet refs/remotes/origin/develop
+    $drift = @(
+        if ($Branch -cne 'main') { "branche par défaut : $Branch, main attendue" }
+        if ($LASTEXITCODE -eq 0) { 'develop existe encore' }
+    )
+    & $row 'branches' ($drift ? 'WARN' : 'OK') ($drift ? ($drift -join ' ; ') : 'main par défaut, pas de develop')
+
     $blind = @($Versions | Where-Object Etat -eq 'inconnu')
     $late = @($Versions | Where-Object Etat -notin 'à jour', 'inconnu')
     if ($blind) { & $row 'versions' 'FAIL' (($blind | ForEach-Object { Get-BlindDetail $_.Brique }) -join ' ; ') }

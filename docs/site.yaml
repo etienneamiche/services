@@ -23,11 +23,11 @@ deployment:
   steps:
     - { title: "Idée → issue", detail: "/idea crée l'issue feature, carte « Idée »", phase: 4, skill: idea }
     - { title: "Spécification", detail: "/spec : critères, impacts, plan ; carte « Prêt »", phase: 4, skill: spec }
-    - { title: "Développement", detail: "/feature : branche feature/<n> depuis develop, dev code et teste, /review et /lint", phase: 4, skill: feature }
+    - { title: "Développement", detail: "/feature : branche feature/<n> depuis main, dev code et teste, /review et /lint", phase: 4, skill: feature }
     - { title: "Envoi en revue", detail: "/ship : commit et PR par git-ops, carte « En revue »", phase: 4, skill: ship }
-    - { title: "Revue et fusion", detail: "/audit-pr (auditor), puis merge-pr.ps1 en squash dans develop", phase: 4, skill: audit-pr }
-    - { title: "CI sur les PR et develop", detail: "GitHub Actions : build et tests ; les apps, privées, n'ont pas de ruleset : le harness et la revue auditor les protègent", phase: 10 }
-    - { title: "Release", detail: "/release : release/x.y.z, CHANGELOG (git-cliff), PR vers main, tag vX.Y.Z, release GitHub, report dans develop", phase: 4, skill: release }
+    - { title: "Revue et fusion", detail: "/audit-pr (auditor), puis merge-pr.ps1 en squash dans main", phase: 4, skill: audit-pr }
+    - { title: "CI sur les PR", detail: "GitHub Actions : build et tests ; les apps, privées, n'ont pas de ruleset : le harness et la revue auditor les protègent", phase: 10 }
+    - { title: "Release", detail: "/release : release/x.y.z, CHANGELOG (git-cliff), PR vers main, tag vX.Y.Z, release GitHub", phase: 4, skill: release }
     - { title: "Images", detail: "CI : images x.y.z construites sur le tag, publiées, privées, sur GHCR", phase: 10 }
     - { title: "PR de version dans homelab", detail: "/release ouvre la PR qui passe version: x.y.z dans homelab, une fois les images publiées", phase: 10 }
     - { title: "Mise en production", detail: "tu fusionnes la PR dans homelab (aucun agent ne fusionne), ArgoCD déploie sur le cluster", phase: 11 }
@@ -51,7 +51,7 @@ commands:
       - { cmd: "./scripts/harness-status.ps1", what: "Versions du harness et des templates dans chaque dépôt, comparées aux derniers tags (-Late : les retards seulement)" }
       - { cmd: "./scripts/harness-sync.ps1", what: "Propage la dernière version du harness : une branche, une issue et une PR par dépôt en retard, dans un worktree à part, sans fusionner (-Name <dépôts> : ceux-là, même s'ils paraissent à jour ; -Version vX.Y.Z ; -WhatIf)" }
       - { cmd: "./scripts/template-sync.ps1", what: "Propage les templates : une branche, une issue et une PR par app dont le front ou le back est en retard, contrôles de l'app lancés sur la PR, sans fusionner (-Name <apps> : celles-là, même si elles paraissent à jour ; -WhatIf)" }
-      - { cmd: "./scripts/audit.ps1", what: "État de chaque dépôt : versions en retard, CI, commits non publiés, PR ouvertes ou sans issue, messages de commit (-Name <dépôts> ; -Package <nom> : où un paquet npm ou NuGet est déclaré ; avec -IssueTitle, une issue bug dans chacun ; -WhatIf)" }
+      - { cmd: "./scripts/audit.ps1", what: "État de chaque dépôt : main seul ou non, versions en retard, CI, commits non publiés, PR ouvertes ou sans issue, messages de commit (-Name <dépôts> ; -Package <nom> : où un paquet npm ou NuGet est déclaré ; avec -IssueTitle, une issue bug dans chacun ; -WhatIf)" }
       - { cmd: "./scripts/release-lib.ps1 -Package <paquet>", what: "Tague un paquet de libs (ui, hosting, migrator) à la version de son manifeste, sur origin/main ; la CI le publie (-WhatIf : montre le tag)", doc: libs/README.md }
       - { cmd: "./scripts/launch.ps1 <app>", what: "Lance l'app en local par son scripts/launch.ps1 (-DryRun : affiche les commandes)" }
       - { cmd: "./scripts/github-setup.ps1", what: "Labels communs, ruleset de main et Project « services » sur GitHub" }

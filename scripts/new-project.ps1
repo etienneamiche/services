@@ -15,11 +15,11 @@
          l'API (api: openapi) et le port du back, le back has_frontend ;
       3. brouillons de services/drafts/<Name>/, s'il y en a : SPEC.md et INFRA.md copiés dans docs/, ARCHITECTURE.md et
          ROADMAP.md à la racine, AGENTS.md à la place du texte « À compléter » de celui du projet (section « Spécificités
-         de ce projet », sans son titre) ; les originaux partent une fois le dépôt poussé ; puis premier commit sur main, branche develop (gitflow) ;
+         de ce projet », sans son titre) ; les originaux partent une fois le dépôt poussé ; puis premier commit sur main ;
       4. codegraph init ;
-      5. sauf -Local : dépôt GitHub privé, main et develop poussées, develop par défaut, entrée dans
+      5. sauf -Local : dépôt GitHub privé, main poussée (première branche, donc celle par défaut), entrée dans
          repos.yaml (archi, thème s'il y a un front, et ports), labels et Project par github-setup.ps1 ; avec une
-         roadmap, ses milestones et ses issues par publish-roadmap.ps1, dont les numéros sont poussés sur develop.
+         roadmap, ses milestones et ses issues par publish-roadmap.ps1, dont les numéros sont poussés sur main.
 
     Ports : le premier bloc libre de 10 ports à partir de 5200 (front +0, back +1, db +2, cadrage §3),
     hors des ports de repos.yaml et de ceux des projets -Local présents sur le disque. Aucun port ne se choisit à la main.
@@ -294,13 +294,13 @@ $steps = [ordered]@{
     Install  = 'pnpm install (frontend/)'
     Dotnet   = "template-dotnet dans backend/ (Copier, dernier tag$(if ($Postgres) { ', avec Postgres' }))"
     Drafts   = "brouillons de drafts/$Name"
-    Commit   = 'premier commit, puis branche develop'
+    Commit   = 'premier commit sur main'
     Index    = 'codegraph init'
     Repo     = "dépôt GitHub privé $owner/$Name"
-    Push     = 'push de main et develop, develop par défaut'
+    Push     = 'push de main'
     Entry    = 'entrée dans repos.yaml'
     Setup    = 'labels et Project (github-setup.ps1)'
-    Roadmap  = 'issues de la roadmap (publish-roadmap.ps1), numéros poussés sur develop'
+    Roadmap  = 'issues de la roadmap (publish-roadmap.ps1), numéros poussés sur main'
 }
 if ($Local) { foreach ($k in 'Repo', 'Push', 'Entry', 'Setup') { $steps.Remove($k) } }
 if (-not (Test-Path -LiteralPath $drafts -PathType Container)) { $steps.Remove('Drafts') }
@@ -362,8 +362,6 @@ try {
         git -C $path add --all
         if ($LASTEXITCODE -ne 0) { return }
         git -C $path commit --quiet -m "chore: create project from $($versions -join ' and ')"
-        if ($LASTEXITCODE -ne 0) { return }
-        git -C $path switch --quiet --create develop
     }
 
     Invoke-Step $steps.Index {
@@ -379,9 +377,7 @@ try {
         Invoke-Step $steps.Push {
             git -C $path remote add origin "git@github.com:$owner/$Name.git"
             if ($LASTEXITCODE -ne 0) { return }
-            git -C $path push --quiet --set-upstream origin main develop
-            if ($LASTEXITCODE -ne 0) { return }
-            gh repo edit "$owner/$Name" --default-branch develop | Out-Null
+            git -C $path push --quiet --set-upstream origin main
         }
 
         # Seulement une fois poussés : Git ignore les brouillons, et ils n'ont pas d'autre copie sûre avant. Un fichier
@@ -409,7 +405,7 @@ try {
                 if ($LASTEXITCODE -ne 0) { return }
                 git -C $path commit --quiet -m "docs(roadmap): add the issue number of each feature" -- ROADMAP.md
                 if ($LASTEXITCODE -ne 0) { return }
-                git -C $path push --quiet origin develop
+                git -C $path push --quiet origin main
             }
         }
     }
