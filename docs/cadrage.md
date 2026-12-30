@@ -22,20 +22,20 @@ Un seul point d'entrée, `services/`, pour **démarrer, intégrer, développer, 
 |---|---|---|---|
 | `services` | Public | Dépôt racine : harness racine, scripts transverses, `repos.yaml`, ce document. **Aucun détail d'infra** : le harness racine pointe vers `homelab/docs/` | — |
 | `homelab` | **Privé** | Infra as code (Ansible, OpenTofu, clusters, chart générique, secrets SOPS) et **doc homelab** (`docs/`, reprise de `homelab-doc/`) | — |
-| `services-map` | **Privé** | Le portail sur le cluster : page d'infra et liste des services (§12). Remplace `homelab-schema` et Homepage (catalogue n° 4) | Tags `vX.Y.Z` par `/release` (gitflow) |
+| `services-map` | **Privé** | Le portail sur le cluster : page d'infra et liste des services (§12). Remplace `homelab-schema` et Homepage (catalogue n° 4) | Tags `vX.Y.Z` sur `main`, par `/release` |
 | `harness` | Public | Template Copier du harness : un cœur commun et des modules par techno. Porte aussi les workflows réutilisables et la configuration commune de Renovate | Tags semver sur `main` |
 | `template-react` · `template-dotnet` · `template-python` | Public | Templates Copier des briques de code | Tags semver sur `main` |
 | `template-game-multi` | Public | Template Copier d'un jeu multijoueur : serveur .NET SignalR (lobby, salles, état côté serveur) + client React (boucle de jeu, canvas) + contrats de messages partagés | Tags semver sur `main` |
 | `libs` | Public | **Monorepo** des bibliothèques communes, publiées sur **nuget.org, npmjs et PyPI**. Contient aussi les thèmes et le *playground* de thèmes (§11) | Un tag par paquet sur `main` |
-| `feedback` | Public | Service central de signalement de bugs et de demandes de features (§10) | Tags `vX.Y.Z` par `/release` (gitflow) |
+| `feedback` | Public | Service central de signalement de bugs et de demandes de features (§10) | Tags `vX.Y.Z` sur `main`, par `/release` |
 | `project-ideas` | **Privé** | Les idées de projets : une liste centrale avec un statut, et une page par idée quand elle mûrit (§9 bis) | — (`main` seul) |
-| `<app>` | **Privé** | **Une app = un dépôt monorepo** : front, back (s'il y en a un), `deploy/` et docs dans le même dépôt (§3) | Tags `vX.Y.Z` par `/release` (gitflow) ; git-cliff calcule la version depuis les commits |
+| `<app>` | **Privé** | **Une app = un dépôt monorepo** : front, back (s'il y en a un), `deploy/` et docs dans le même dépôt (§3) | Tags `vX.Y.Z` sur `main`, par `/release` ; git-cliff calcule la version depuis les commits |
 
 **Règle : une app = un monorepo.** Le front, le back, la config de déploiement et la doc d'une app vivent ensemble, avec **une seule version** pour l'ensemble (doc 07 §5). On ne crée jamais un dépôt par couche (`factures-front`, `factures-api`…).
 
-**Branche par défaut : `main` partout.** Les apps ajoutent `develop`, `release/*` et `hotfix/*` (gitflow du doc 07). Le harness, les templates et `libs` vivent sur `main` seul.
+**`main` seul partout** ([ADR 0003](adr/0003-main-seul.md)) : une branche courte par issue, une PR fusionnée en squash, une version par tag. Pas de `develop`. `new-project.ps1` crée les dépôts ainsi, et `audit.ps1` signale un dépôt qui s'en écarte.
 
-**Le harness, les templates et `libs` passent eux aussi par une PR et `/audit-pr`**, même sans gitflow : une modification s'y répercute dans tous les projets. Ces dépôts sont publics, donc la protection de branche GitHub est gratuite : un *ruleset*, posé par `scripts/github-setup.ps1`, y impose la PR sur `main`, en plus du hook `git-guard`. Il exige un squash, refuse le force-push et la suppression, et personne ne le contourne : les agents utilisent le compte de l'utilisateur. Il ne demande aucune approbation, mais exige deux statuts verts sur le dernier commit : `checks`, posé par la CI, et `auditor`, posé par `/audit-pr` ou `merge-pr.ps1` d'après le verdict publié. La PR de Renovate qui ne contient que des correctifs et des dépendances de dev est dispensée de revue : son workflow pose lui-même `auditor`, une fois la CI verte, puis la fusionne. Limite : ces statuts protègent d'un oubli, pas d'un compte qui en poserait un à la main.
+**Le harness, les templates et `libs` passent eux aussi par une PR et `/audit-pr`** : une modification s'y répercute dans tous les projets. Ces dépôts sont publics, donc la protection de branche GitHub est gratuite : un *ruleset*, posé par `scripts/github-setup.ps1`, y impose la PR sur `main`, en plus du hook `git-guard`. Il exige un squash, refuse le force-push et la suppression, et personne ne le contourne : les agents utilisent le compte de l'utilisateur. Il ne demande aucune approbation, mais exige deux statuts verts sur le dernier commit : `checks`, posé par la CI, et `auditor`, posé par `/audit-pr` ou `merge-pr.ps1` d'après le verdict publié. La PR de Renovate qui ne contient que des correctifs et des dépendances de dev est dispensée de revue : son workflow pose lui-même `auditor`, une fois la CI verte, puis la fusionne. Limite : ces statuts protègent d'un oubli, pas d'un compte qui en poserait un à la main.
 
 ⚠️ **`homelab` est privé**, donc sans protection de branche sur GitHub Free. Or fusionner dans `homelab` = déployer. Le garde-fou repose donc sur `git-guard` (§6), via le harness de type `infra` installé dans `homelab` avant H1, et sur la discipline. GitHub Pro reste une option plus tard.
 
@@ -271,7 +271,7 @@ Nos hooks cohabitent sans erreur avec le hook global de codegraph et ceux de pon
 |---|---|---|
 | `/idea` | Idéation guidée. Produit une issue `feature` dans `Idée` | opus |
 | `/spec <n>` | Critères d'acceptation, impacts, plan. Passe l'issue en `Prêt` | opus (`architect`) |
-| `/feature <n>` | Crée `feature/<n>-<slug>` depuis `develop`, implémente et teste | `dev` + `git-ops` |
+| `/feature <n>` | Crée `feature/<n>-<slug>` depuis `main`, implémente et teste | `dev` + `git-ops` |
 | `/ship` | Commit `feat(scope): … (#n)`, push, PR `Closes #n` | `git-ops` |
 | `/review` | Revue rapide du diff en cours, pendant le développement | `reviewer` (haiku) |
 | `/audit-pr` | **Revue complète avant fusion** (voir ci-dessous). Obligatoire : sans elle, la fusion est refusée | `auditor` (opus) |
@@ -358,7 +358,7 @@ Le projet est **défini avant d'être créé**. Les brouillons vivent dans `serv
 | 2. Choix de l'architecture | `architect`, à partir du catalogue | **2 ou 3 propositions** (templates, options, libs, thème), avec leurs compromis et une recommandation → `ARCHITECTURE.md`. Si aucun template ne couvre le besoin : **`/evolve`** (§16) avant d'aller plus loin |
 | 3. Roadmap | `architect`, puis ta validation | `ROADMAP.md` découpé en versions (v0, v1…), chacune en features de la taille d'une PR |
 | 4. Définition de l'infra | `architect`, à partir du catalogue, et de `homelab/docs/07-plateforme-k3s-gitops.md` pour le stockage, les sauvegardes et le CPU, que le catalogue ne donne pas, puis ta validation | **Propositions** : cluster (selon `rules.md`), exposition, mode d'auth, base, stockage, sauvegardes, *requests*/*limits*, secrets nécessaires, **impact sur le budget RAM** du cluster → `docs/INFRA.md` |
-| 5. Socle | `new-project.ps1` | Dépôt GitHub, branches `main`/`develop`, templates selon l'archi retenue, `codegraph init`, labels, ajout au Project, entrée dans `repos.yaml`, brouillons repris dans le dépôt, puis retirés de `drafts/` une fois poussés : `SPEC.md` et `INFRA.md` dans `docs/`, `ARCHITECTURE.md` et `ROADMAP.md` à la racine, `AGENTS.md` dans la section « Spécificités de ce projet » de celui du dépôt |
+| 5. Socle | `new-project.ps1` | Dépôt GitHub sur `main` seul, templates selon l'archi retenue, `codegraph init`, labels, ajout au Project, entrée dans `repos.yaml`, brouillons repris dans le dépôt, puis retirés de `drafts/` une fois poussés : `SPEC.md` et `INFRA.md` dans `docs/`, `ARCHITECTURE.md` et `ROADMAP.md` à la racine, `AGENTS.md` dans la section « Spécificités de ce projet » de celui du dépôt |
 | 6. Issues | `publish-roadmap.ps1`, lancé par `new-project.ps1` | Une issue par feature, un milestone par version, ajout au Project en « Idée », **`(#n)` écrit dans `ROADMAP.md`** |
 | 7. PR infra | `git-ops` | Dans `homelab`, tout ce que décrit `INFRA.md` : `config.yaml` de l'app, accès et groupes dans Authelia, numéro et origine de la base, secrets SOPS à remplir, et la ligne de l'app dans le tableau « Apps » de `docs/adressage.md` (§3) |
 | 8. v0 | CI + toi | Squelette tagué `v0.1.0`, image sur GHCR, PR de version dans `homelab`. **Tu fusionnes, ArgoCD déploie** |
@@ -406,7 +406,7 @@ project-ideas/
 - `/project-idea page 7` crée la page de l'idée n° 7 après quelques questions, et la passe en `décrite` ;
 - `/start-project 7` part de cette page pour l'étape 1 (§9). L'idée passe en `lancée`, avec le lien vers le nouveau dépôt.
 
-Les commits vont **directement sur `main`**, sans PR ni gitflow : `git-guard` l'autorise pour ce dépôt (`kind: ideas`).
+Les commits vont **directement sur `main`**, sans PR : `git-guard` l'autorise pour ce dépôt (`kind: ideas`).
 
 ---
 

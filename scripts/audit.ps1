@@ -5,6 +5,7 @@
 
 .DESCRIPTION
     Pour chaque dépôt actif de repos.yaml, sur sa branche par défaut de GitHub :
+      - branches    : main par défaut, et pas de branche develop ;
       - versions    : harness et templates en retard sur leur dernier tag (comme harness-status.ps1) ;
       - CI          : dernier passage terminé de chaque workflow, en échec ou non ;
       - publication : commits arrivés depuis la dernière version (dans libs, paquet par paquet) ;
@@ -15,7 +16,7 @@
     Avec -Package, liste plutôt les dépôts qui déclarent un paquet npm ou NuGet, et la version demandée.
 
     Un contrôle illisible est un FAIL, et n'arrête pas les autres. Rien n'est écrit sur GitHub sans -IssueTitle ; dans les
-    dépôts locaux, seuls git fetch et ses tags passent. Les failles connues (CVE) ne sont pas vérifiées. L'état des postes
+    dépôts locaux, seul git fetch --prune --tags passe. Les failles connues (CVE) ne sont pas vérifiées. L'état des postes
     et des fichiers du harness, c'est harness-doctor.ps1.
 
 .PARAMETER Name
@@ -64,7 +65,8 @@ foreach ($repo in $repos) {
     if (-not (Test-Path (Join-Path $repo.fullPath '.git'))) { Add-Row $repo.name 'dépôt' 'FAIL' 'non cloné (pull-all.ps1)'; continue }
     $branch = gh repo view "$($config.owner)/$($repo.name)" --json defaultBranchRef --jq .defaultBranchRef.name 2>$null
     if ($LASTEXITCODE -ne 0 -or -not $branch) { Add-Row $repo.name 'dépôt' 'FAIL' 'illisible sur GitHub'; continue }
-    git -C $repo.fullPath fetch --quiet --tags origin 2>$null
+    # --prune : sans lui, une branche develop supprimée sur GitHub resterait signalée.
+    git -C $repo.fullPath fetch --quiet --prune --tags origin 2>$null
     if ($LASTEXITCODE -ne 0) { Add-Row $repo.name 'dépôt' 'FAIL' 'git fetch impossible'; continue }
     $heads[$repo.name] = $branch
 }

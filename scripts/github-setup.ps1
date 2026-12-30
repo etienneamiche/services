@@ -87,7 +87,7 @@ $ruleset = [ordered]@{
     target        = 'branch'
     enforcement   = 'active'
     bypass_actors = @()
-    # Le nom exact, pas ~DEFAULT_BRANCH : celui-ci vise develop sur un dépôt gitflow, et laisserait main libre.
+    # Le nom exact, pas ~DEFAULT_BRANCH : main reste protégée même si la branche par défaut change.
     conditions    = @{ ref_name = @{ include = @('refs/heads/main'); exclude = @() } }
     rules         = @(
         @{ type = 'deletion' }
