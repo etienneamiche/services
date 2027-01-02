@@ -22,7 +22,7 @@ Un seul point d'entrée, `services/`, pour **démarrer, intégrer, développer, 
 |---|---|---|---|
 | `services` | Public | Dépôt racine : harness racine, scripts transverses, `repos.yaml`, ce document. **Aucun détail d'infra** : le harness racine pointe vers `homelab/docs/` | — |
 | `homelab` | **Privé** | Infra as code (Ansible, OpenTofu, clusters, chart générique, secrets SOPS) et **doc homelab** (`docs/`, reprise de `homelab-doc/`) | — |
-| `cockpit` | **Privé** | Tableau de bord et portail de l'écosystème : vue globale, PR, issues, annuaire, roadmap, CI, versions et santé (§12). Remplace `services-map`, `homelab-schema` et Homepage | Tags `vX.Y.Z` sur `main`, par `/release` |
+| `cockpit` | **Privé** | Tableau de bord et portail de l'écosystème : vue globale, PR, issues, annuaire, roadmap, CI, versions et suivi d'état (§12). Remplace `services-map` et Homepage | Tags `vX.Y.Z` sur `main`, par `/release` |
 | `harness` | Public | Template Copier du harness : un cœur commun et des modules par techno. Porte aussi les workflows réutilisables et la configuration commune de Renovate | Tags semver sur `main` |
 | `template-react` · `template-dotnet` · `template-python` | Public | Templates Copier des briques de code | Tags semver sur `main` |
 | `template-game-multi` | Public | Template Copier d'un jeu multijoueur : serveur .NET SignalR (lobby, salles, état côté serveur) + client React (boucle de jeu, canvas) + contrats de messages partagés | Tags semver sur `main` |
@@ -459,10 +459,10 @@ C'est une **page maison**, pas Storybook. Elle est hébergée sur **GitHub Pages
 
 ## 12. Portail de l'écosystème : `cockpit`
 
-Le projet prévu `services-map` (et `/map-infra`) a été supprimé et remplacé par `cockpit`, déployé sur le cluster au niveau d'exposition `prive` (React + .NET, thème `app`, dépôt privé). Il remplace `homelab-schema` et Homepage.
+Le projet prévu `services-map` (et `/map-infra`) a été supprimé et remplacé par `cockpit`, déployé sur le cluster au niveau d'exposition `prive` (React + .NET, thème `app`, dépôt privé). Il remplace Homepage pour l'accès aux apps ; la page locale générée par `scripts/build-site.ps1` reste utilisée sur le poste pour la documentation, les services prévus et le schéma/adressage hors cluster.
 
-- **Annuaire** : point d'entrée vers toutes les apps (URL, exposition, versions déclarée et publiée, version du harness, retours, ports locaux, mémoire allouée et commande `./scripts/launch.ps1`) et vers les interfaces web de la plateforme, lu directement depuis `repos.yaml`, les dépôts des apps et `homelab`.
-- **Pilotage et état** : vue globale décisionnelle, PR, issues, roadmap et état de `services`, CI & Renovate, versions/CVE et santé du homelab.
+- **Annuaire** : point d'entrée vers toutes les apps (URL, exposition, versions déclarée et publiée, version du harness, retours, ports locaux, mémoire allouée et commande `./scripts/launch.ps1`) et vers les interfaces web de la plateforme, lu via l'API GitHub (GitHub App) depuis `repos.yaml`, les dépôts des apps et `homelab`.
+- **Pilotage et état** : vue globale décisionnelle, PR, issues, roadmap et état de `services`, CI & Renovate, versions/CVE et suivi d'état du homelab (complété au fil des accès réseau configurés côté `homelab`).
 
 ---
 

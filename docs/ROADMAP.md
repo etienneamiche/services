@@ -397,7 +397,7 @@ Release **v0.3.0**.
 - Le service `feedback` (Turnstile, limite de débit, contenu expurgé, GitHub App).
 - `/homelab` lit l'état réel de l'infra (`kubectl`, `argocd`), en lecture seule. `infra-guard` n'est installé que dans `homelab` (le module `infra` est réservé aux dépôts de type `infra`) : une session ouverte à la racine de `services` n'a pas cette garde. Cette phase choisit entre une règle de lecture seule à la racine et une lecture lancée depuis `homelab`.
 
-> **Décision** : `services-map` et `/map-infra` sont supprimés : l'annuaire et l'état de l'écosystème sont assurés par `cockpit`.
+> **Décision (décembre 2026)** : `services-map` et `/map-infra` sont supprimés : l'annuaire et le pilotage de l'écosystème sont assurés par `cockpit`. La page d'état locale (`scripts/build-site.ps1`) reste en place sur le poste pour la documentation, les services prévus et les synthèses hors cluster.
 
 **Critère de sortie**
 - Un projet démarré par `/start-project` tourne sur le cluster.
