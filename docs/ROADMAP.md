@@ -12,7 +12,7 @@
   4. ta validation.
 - **On teste sur du jetable avant le réel.** Un dépôt `harness-sandbox` sert de terrain d'essai jusqu'à la phase 5.
 - **La CI/CD vient à la fin** (phase 10). Avant, tout se vérifie en local, par scripts et par Pester. Seule exception : la CI minimale de la phase 6, qui publie les paquets de `libs` et les images d'une app, pour l'app de test qui clôt H1, et qui propose chaque semaine les mises à jour des paquets.
-- **Les dépendances à la plateforme k3s** (déploiement, `feedback`, `services-map`) sont regroupées en phase 11. Elles attendent **H1**, la plateforme du homelab (voir « Piste homelab » plus bas).
+- **Les dépendances à la plateforme k3s** (déploiement, `feedback`) sont regroupées en phase 11. Elles attendent **H1**, la plateforme du homelab (voir « Piste homelab » plus bas). `services-map` a été supprimé et remplacé par `cockpit`.
 - **Un dépôt qui devient actif reçoit ses réglages.** Quand un dépôt passe en `status: active` dans `repos.yaml`, on relance `scripts/github-setup.ps1` : labels, Project et, pour `harness`, les templates et `libs`, le ruleset de `main`. Sans cette relance, `main` reste sans protection, et rien ne le signale.
 - **Le harness évolue avec l'usage**, une issue `harness-update` et une PR par changement. Les changements se publient par lots : chaque version se propage à tous les dépôts. Ses issues ouvertes se trient avec [#68](https://github.com/etienneamiche/services/issues/68).
 - **La page d'état suit les sources.** `scripts/build-site.ps1` génère `site/index.html`, non versionné, à chaque `pull-all.ps1`, à partir de la roadmap, des dépôts, des skills, des scripts et de la doc. Une évolution qui ajoute une commande de terminal, un livrable de la phase en cours ou une étape de déploiement met à jour `docs/site.yaml`, comme la doc. Ce que le script signale « à compléter » se corrige dans les sources.
@@ -395,8 +395,9 @@ Release **v0.3.0**.
 - `/start-project` étapes 7 et 8 : PR d'infra et v0 déployée.
 - La connexion Google d'une app publique, gérée par son back : dans `MarbleStudio.Hosting`, puis dans les deux templates, où elle remplace l'option `google` actuelle, sans effet avec Authelia.
 - Le service `feedback` (Turnstile, limite de débit, contenu expurgé, GitHub App).
-- `services-map` et `/map-infra`. `services-map` remplace la page d'état locale (`scripts/build-site.ps1`). D'ici là, cette page reste sur le poste, car elle contient les adresses du homelab. Dès H1, elle peut être servie sur le réseau privé, par Tailscale sur `edge-01`, jamais publiquement.
 - `/homelab` lit l'état réel de l'infra (`kubectl`, `argocd`), en lecture seule. `infra-guard` n'est installé que dans `homelab` (le module `infra` est réservé aux dépôts de type `infra`) : une session ouverte à la racine de `services` n'a pas cette garde. Cette phase choisit entre une règle de lecture seule à la racine et une lecture lancée depuis `homelab`.
+
+> **Décision (décembre 2026)** : `services-map` et `/map-infra` sont supprimés : l'annuaire et le pilotage de l'écosystème sont assurés par `cockpit`. La page d'état locale (`scripts/build-site.ps1`) reste en place sur le poste pour la documentation, les services prévus et les synthèses hors cluster.
 
 **Critère de sortie**
 - Un projet démarré par `/start-project` tourne sur le cluster.
@@ -462,7 +463,7 @@ Le compteur d'étapes de la phase en cours se tient dans `homelab/docs/03-roadma
 - le harness, de type `infra`, est installé, comme dans les autres dépôts. `homelab` est privé et sans protection de branche gratuite : `git-guard` y protège `main`, chaque PR reçoit une revue `auditor`, et **aucun agent ne fusionne** (`merge-pr.ps1` refuse les PR de `homelab`). C'est toi qui fusionnes, à la main ;
 - le **module `infra`** du harness (depuis v0.4.0), installé dans `homelab` par `copier update` : conventions pour Ansible, OpenTofu, les manifestes Kubernetes et SOPS, lint d'Ansible, d'OpenTofu et des manifestes, et la règle `infra-guard`, qui demande l'accord de l'utilisateur, par un code tapé dans le chat, avant une action (`tofu apply`, `ansible-playbook`, `kubectl apply` et `delete`, `helm upgrade`, `argocd app sync`). C'est une garde au mieux, que des détours déclarés contournent (alias, action hors des programmes d'infra par `ssh`, `scp` ou `rsync`).
 
-**Ce que H1 ne livre pas**, parce que `services` le livre : les templates d'application et la CI minimale des apps et de `libs` (phases 5 et 6), la CI complète des apps et les mises à jour automatiques des images et des charts (phase 10), le déploiement d'une app créée par `/start-project` et `services-map` (phase 11). H1 se valide avec deux apps : une app existante, privée, sur le VPN, et l'app de test publique (front, back et base), générée par les templates, puis supprimée : son déploiement, sa base, sa route publique, ses images sur GHCR, son dépôt `demo-stack` et son entrée dans `repos.yaml`.
+**Ce que H1 ne livre pas**, parce que `services` le livre : les templates d'application et la CI minimale des apps et de `libs` (phases 5 et 6), la CI complète des apps et les mises à jour automatiques des images et des charts (phase 10), le déploiement d'une app créée par `/start-project` (phase 11). H1 se valide avec deux apps : une app existante, privée, sur le VPN, et l'app de test publique (front, back et base), générée par les templates, puis supprimée : son déploiement, sa base, sa route publique, ses images sur GHCR, son dépôt `demo-stack` et son entrée dans `repos.yaml`.
 
 ---
 
