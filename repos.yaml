@@ -63,11 +63,6 @@ repos:
     visibility: public
     status: planned        # phase 11
 
-  - name: services-map
-    kind: app
-    visibility: private
-    status: planned        # phase 11
-
   - name: demo-stack
     kind: app
     visibility: private

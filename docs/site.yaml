@@ -12,7 +12,6 @@ deliverables:
     - { label: "La connexion Google d'une app publique, gérée par son back", done: false }
     - { label: "/integrate, essayé sur un vrai site (reste de la phase 9)", done: false }
     - { label: "Le service feedback", repo: feedback }
-    - { label: "services-map et /map-infra", repo: services-map }
     - { label: "/homelab lit l'état réel de l'infra, en lecture seule", done: false }
 
 # Du travail à la production. Une étape est faite quand sa phase est terminée (✅ dans la roadmap),

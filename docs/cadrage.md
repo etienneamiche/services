@@ -22,7 +22,7 @@ Un seul point d'entrée, `services/`, pour **démarrer, intégrer, développer, 
 |---|---|---|---|
 | `services` | Public | Dépôt racine : harness racine, scripts transverses, `repos.yaml`, ce document. **Aucun détail d'infra** : le harness racine pointe vers `homelab/docs/` | — |
 | `homelab` | **Privé** | Infra as code (Ansible, OpenTofu, clusters, chart générique, secrets SOPS) et **doc homelab** (`docs/`, reprise de `homelab-doc/`) | — |
-| `services-map` | **Privé** | Le portail sur le cluster : page d'infra et liste des services (§12). Remplace `homelab-schema` et Homepage (catalogue n° 4) | Tags `vX.Y.Z` sur `main`, par `/release` |
+| `cockpit` | **Privé** | Tableau de bord et portail de l'écosystème : vue globale, PR, issues, annuaire, roadmap, CI, versions et santé (§12). Remplace `services-map`, `homelab-schema` et Homepage | Tags `vX.Y.Z` sur `main`, par `/release` |
 | `harness` | Public | Template Copier du harness : un cœur commun et des modules par techno. Porte aussi les workflows réutilisables et la configuration commune de Renovate | Tags semver sur `main` |
 | `template-react` · `template-dotnet` · `template-python` | Public | Templates Copier des briques de code | Tags semver sur `main` |
 | `template-game-multi` | Public | Template Copier d'un jeu multijoueur : serveur .NET SignalR (lobby, salles, état côté serveur) + client React (boucle de jeu, canvas) + contrats de messages partagés | Tags semver sur `main` |
@@ -314,7 +314,6 @@ Nos hooks cohabitent sans erreur avec le hook global de codegraph et ceux de pon
 | `/help-harness` | Expliquer le fonctionnement du système : harness, hooks, modules, versions, mises à jour. Pour un doctor en échec, c'est `/doctor` |
 | `/integrate <dépôt>` | Mettre un site existant aux normes (§13) |
 | `/homelab <question>` | Répondre sur l'infra, le réseau, la roadmap et les problèmes du homelab, à partir de `homelab/docs` et, à partir de la phase 11, de l'état réel (`kubectl`, `argocd`) |
-| `/map-infra` | Régénérer la page d'infra de `services-map` |
 | `/audit-all` | Lancer `audit.ps1` et en faire la synthèse |
 
 ---
@@ -436,7 +435,7 @@ middleware .NET / Python    ──POST──▶    · limite le débit          
 
 | Thème | Pour | Design |
 |---|---|---|
-| `tech` | Outils techniques, admin, dashboards, `services-map` | Brutalisme analogique : angles coupés à 45°, aucun arrondi ni ombre, libellés en mono et en majuscules, grille en fond |
+| `tech` | Outils techniques, admin, dashboards | Brutalisme analogique : angles coupés à 45°, aucun arrondi ni ombre, libellés en mono et en majuscules, grille en fond |
 | `app` | Applications classiques | Doux et éditorial : grands arrondis, boutons en pilule, grands titres serrés, panneaux imbriqués, sections contrastées alternées (leurs couleurs viennent de la palette, en clair comme en sombre) |
 | `spare` | Réserve, pour un 3ᵉ usage à venir | Classique et sobre : arrondis modérés, ombres légères, typographie standard, proche du style par défaut de shadcn/ui |
 | (par jeu) | Chaque jeu a son thème, dans son dépôt | Celui du jeu |
@@ -458,12 +457,12 @@ C'est une **page maison**, pas Storybook. Elle est hébergée sur **GitHub Pages
 
 ---
 
-## 12. `services-map`
+## 12. Portail de l'écosystème : `cockpit`
 
-C'est le portail de l'écosystème, déployé sur le cluster au niveau d'exposition `prive`. C'est une app comme les autres (React seul, thème `tech`), dans un dépôt privé. Elle remplace `homelab-schema` et Homepage.
+Le projet prévu `services-map` (et `/map-infra`) a été supprimé et remplacé par `cockpit`, déployé sur le cluster au niveau d'exposition `prive` (React + .NET, thème `app`, dépôt privé). Il remplace `homelab-schema` et Homepage.
 
-- **Page d'infra** : réseau précis de la maison et du VPS, **générée par Claude** (`/map-infra`) depuis `homelab`.
-- **Page des services** : point d'entrée vers toutes les apps, **générée par script** depuis `repos.yaml` et `homelab/clusters/*/apps/*/config.yaml`. Elle affiche l'URL, le cluster, la version déployée et la version du harness de chaque app.
+- **Annuaire** : point d'entrée vers toutes les apps (URL, exposition, versions déclarée et publiée, version du harness, retours, ports locaux, mémoire allouée et commande `./scripts/launch.ps1`) et vers les interfaces web de la plateforme, lu directement depuis `repos.yaml`, les dépôts des apps et `homelab`.
+- **Pilotage et état** : vue globale décisionnelle, PR, issues, roadmap et état de `services`, CI & Renovate, versions/CVE et santé du homelab.
 
 ---
 
